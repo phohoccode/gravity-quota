@@ -1,0 +1,271 @@
+package profiles
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"gravityquota/internal/agy"
+)
+
+var profileName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+var driveName = regexp.MustCompile(`^[A-Za-z]:$`)
+
+type Store struct{ Root string }
+
+type Profile struct {
+	Name string
+	Path string
+}
+
+type State struct {
+	Binding      string        `json:"binding,omitempty"`
+	SessionStamp string        `json:"session_stamp,omitempty"`
+	Snapshot     *agy.Snapshot `json:"snapshot,omitempty"`
+	Failures     int           `json:"failures,omitempty"`
+	RetryAfter   time.Time     `json:"retry_after,omitempty"`
+	LastError    string        `json:"last_error,omitempty"`
+	NeedsLogin   bool          `json:"needs_login,omitempty"`
+	ImportedFrom string        `json:"imported_from,omitempty"`
+	MigrationID  string        `json:"migration_id,omitempty"`
+}
+
+func Open(root string) (Store, error) {
+	return openStore(root, true)
+}
+
+func OpenExisting(root string) (Store, error) {
+	return openStore(root, false)
+}
+
+func openStore(root string, create bool) (Store, error) {
+	if root == "" {
+		root = defaultRoot()
+	}
+	if !filepath.IsAbs(root) || filepath.VolumeName(root) == "" {
+		return Store{}, errors.New("a local absolute Windows data directory is required")
+	}
+	root = filepath.Clean(root)
+	if !driveName.MatchString(filepath.VolumeName(root)) {
+		return Store{}, errors.New("profile storage must be on a local drive")
+	}
+	if err := checkLocalDrive(root); err != nil {
+		return Store{}, err
+	}
+	parent := filepath.Dir(root)
+	resolved, err := filepath.EvalSymlinks(parent)
+	if err != nil || !strings.EqualFold(parent, resolved) {
+		return Store{}, errors.New("the data directory needs an existing local parent without junctions or symbolic links")
+	}
+	err = checkACL(root, true, true)
+	if create && errors.Is(err, os.ErrNotExist) {
+		if err := createPrivateDir(root); err != nil && !errors.Is(err, os.ErrExist) {
+			return Store{}, fmt.Errorf("create private data directory: %w", err)
+		}
+		err = checkACL(root, true, true)
+	}
+	if err != nil {
+		return Store{}, fmt.Errorf("data directory must have a protected ACL: %w", err)
+	}
+	return Store{Root: root}, nil
+}
+
+func (s Store) profile(name string) (Profile, error) {
+	if !profileName.MatchString(name) {
+		return Profile{}, errors.New("profile names use 1–32 lowercase letters, digits or hyphens, starting with a letter or digit")
+	}
+	return Profile{Name: name, Path: filepath.Join(s.Root, "p-"+name)}, nil
+}
+
+func (s Store) List(ctx context.Context) ([]string, error) {
+	release, err := s.lockMigration(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	pending, err := s.pendingMigration()
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(s.Root)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, entry := range entries {
+		name, ok := strings.CutPrefix(entry.Name(), "p-")
+		if ok && profileName.MatchString(name) && !pending.contains(name) {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
+func (s Store) locked(ctx context.Context, name string) (Profile, func(), error) {
+	profile, err := s.profile(name)
+	if err != nil {
+		return Profile{}, nil, err
+	}
+	if err := checkACL(s.Root, true, true); err != nil {
+		return Profile{}, nil, err
+	}
+	release, err := lockFile(ctx, filepath.Join(s.Root, "lock-"+name))
+	return profile, release, err
+}
+
+func (s Store) With(ctx context.Context, name string, use func(Profile) error) error {
+	profile, release, err := s.locked(ctx, name)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if err := s.checkPending(name); err != nil {
+		return err
+	}
+	if err := profile.Check(); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("profile %s does not exist", name)
+		}
+		return err
+	}
+	return use(profile)
+}
+
+func (s Store) Add(ctx context.Context, name string) error {
+	profile, release, err := s.locked(ctx, name)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if err := s.checkPending(name); err != nil {
+		return err
+	}
+	if err := createPrivateDir(profile.Path); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("profile %s already exists", name)
+		}
+		return err
+	}
+	return profile.Check()
+}
+
+func (s Store) Remove(ctx context.Context, name string) error {
+	return s.With(ctx, name, func(p Profile) error {
+		resolved, err := filepath.EvalSymlinks(p.Path)
+		if err != nil {
+			return err
+		}
+		if !strings.EqualFold(resolved, p.Path) || !strings.EqualFold(filepath.Dir(resolved), s.Root) {
+			return errors.New("refusing to remove a profile outside the private data directory")
+		}
+		for _, operation := range []string{"login", "migrate"} {
+			stage := Profile{Path: p.stagePath(operation)}
+			if err := stage.Check(); !errors.Is(err, os.ErrNotExist) {
+				if err != nil {
+					return err
+				}
+				if err := stage.cleanup(); err != nil {
+					return err
+				}
+			}
+		}
+		// Detach first so a partial deletion cannot leave an active profile.
+		tombstone, err := os.MkdirTemp(s.Root, ".removed-")
+		if err != nil {
+			return err
+		}
+		if err := os.Rename(resolved, filepath.Join(tombstone, "profile")); err != nil {
+			_ = os.Remove(tombstone)
+			return err
+		}
+		if err := os.RemoveAll(tombstone); err != nil {
+			return fmt.Errorf("profile detached but local cleanup needs attention: %w", err)
+		}
+		return nil
+	})
+}
+
+func (p Profile) Check() error { return checkACL(p.Path, true, true) }
+
+func (p Profile) configDir() string { return filepath.Join(p.Path, ".gemini", "antigravity-cli") }
+
+func (p Profile) sessionPath() string { return filepath.Join(p.configDir(), "antigravity-oauth-token") }
+
+func (p Profile) CheckSession() (string, error) {
+	for _, path := range []string{filepath.Dir(p.configDir()), p.configDir()} {
+		if err := checkACL(path, true, false); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return "", nil
+			}
+			return "", err
+		}
+	}
+	path := p.sessionPath()
+	err := checkACL(path, false, false)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return sessionStamp(path)
+}
+
+func (p Profile) Load() (State, error) {
+	var state State
+	if err := readPrivateJSON(filepath.Join(p.Path, "gq-state.json"), &state); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return State{}, err
+	}
+	if state.Snapshot != nil && state.Binding == "" {
+		return State{}, errors.New("unbound cached quota")
+	}
+	return state, nil
+}
+
+func readPrivateJSON(path string, target any) error {
+	if err := checkACL(path, false, false); err != nil {
+		return err
+	}
+	f, err := openPrivateRead(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	const max = 1 << 20
+	body, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil || len(body) > max || json.Unmarshal(body, target) != nil {
+		return errors.New("invalid local GravityQuota state")
+	}
+	return nil
+}
+
+func (p Profile) Save(state State) error {
+	return writePrivateJSON(filepath.Join(p.Path, "gq-state.json"), state)
+}
+
+func writePrivateJSON(path string, value any) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".gq-state-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	writeErr := json.NewEncoder(f).Encode(value)
+	if writeErr == nil {
+		writeErr = f.Sync()
+	}
+	closeErr := f.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		return err
+	}
+	if err := checkACL(f.Name(), false, false); err != nil {
+		return err
+	}
+	return movePrivatePath(f.Name(), path, true)
+}

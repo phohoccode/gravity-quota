@@ -1,0 +1,251 @@
+package agy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+	"unsafe"
+
+	"github.com/Microsoft/go-winio"
+	"golang.org/x/sys/windows"
+)
+
+func TestMain(m *testing.M) {
+	switch os.Getenv("GQ_MOCK_AGY_SCENARIO") {
+	case "":
+		os.Exit(m.Run())
+	case "hung-root":
+		child := exec.Command(os.Args[0])
+		child.Env = append(os.Environ(), "GQ_MOCK_AGY_SCENARIO=hung-child")
+		if err := child.Start(); err != nil {
+			os.Exit(2)
+		}
+		_ = child.Wait()
+		os.Exit(1)
+	case "hung-child":
+		if err := os.WriteFile(os.Getenv("GQ_MOCK_AGY_CHILD_PID"), []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
+			os.Exit(2)
+		}
+		time.Sleep(time.Minute)
+		os.Exit(1)
+	default:
+		os.Exit(mockAgy(os.Getenv("GQ_MOCK_AGY_SCENARIO")))
+	}
+}
+
+func mockAgy(scenario string) int {
+	if scenario == "cli" && len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "--version":
+			fmt.Fprintln(os.Stdout, "1.5.27")
+			return 0
+		case "usage":
+			fmt.Fprintln(os.Stdout, mockQuota())
+			return 0
+		}
+	}
+	if len(os.Args) < 3 || os.Args[1] != "--log-file" {
+		return 2
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	pipe, err := winio.DialPipeContext(ctx, os.Args[2])
+	if err != nil {
+		return 2
+	}
+	defer pipe.Close()
+	if scenario != "unverified" {
+		fmt.Fprintln(pipe, "composite_token_storage.go: Using file-based token storage")
+	}
+	switch scenario {
+	case "refresh-success":
+		fmt.Fprintln(pipe, "server_oauth.go: applyAuthResult: email=mock@example.invalid")
+		fmt.Fprintln(os.Stdout, mockQuota())
+		return 0
+	case "cli":
+		home, err := os.Getwd()
+		if err != nil {
+			return 2
+		}
+		if len(os.Args) == 3 {
+			if err := mockSession(home); err != nil {
+				return 2
+			}
+		} else {
+			name := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(filepath.Base(home), "p-"), ".migrate-"), ".login-")
+			fmt.Fprintf(pipe, "server_oauth.go: applyAuthResult: email=%s@example.invalid\n", name)
+			fmt.Fprintln(os.Stdout, mockQuota())
+		}
+		return 0
+	case "revoked", "unverified":
+		fmt.Fprintln(pipe, "server_oauth.go: refresh failed: invalid_grant (mock-private-diagnostic)")
+	case "refresh-expired":
+		fmt.Fprintln(os.Stdout, `{"status":"ERROR","message":"refresh token has expired"}`)
+		return 0 // Some command envelopes can report failure with a successful process exit.
+	case "offline":
+		fmt.Fprintln(os.Stderr, "dial: network is unreachable (mock-private-diagnostic)")
+	case "rate-limit":
+		fmt.Fprintln(os.Stdout, `{"status":"ERROR","code":429}`)
+		return 0
+	case "access-expired":
+		fmt.Fprintln(os.Stderr, "access token expired")
+	case "hung":
+		time.Sleep(time.Minute)
+	}
+	return 1
+}
+
+func mockQuota() string {
+	reset := time.Now().UTC().Add(30 * time.Minute).Format(time.RFC3339)
+	return fmt.Sprintf(`{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"mock group","buckets":[{"id":"mock","name":"Five Hour Limit","window":"5h","remaining_fraction":0.75,"reset_time":%q}]}]}}}`, reset)
+}
+
+func TestMockAgyInterpretsRuntimeFailures(t *testing.T) {
+	client, dir := mockRuntime(t)
+	for _, tt := range []struct {
+		scenario string
+		want     error
+	}{
+		{"refresh-success", nil},
+		{"revoked", ErrAuthentication},
+		{"refresh-expired", ErrAuthentication},
+		{"unverified", ErrIsolation},
+		{"offline", ErrNetwork},
+		{"rate-limit", ErrRateLimited},
+		{"access-expired", errors.New("agy could not complete the request")},
+	} {
+		t.Run(tt.scenario, func(t *testing.T) {
+			t.Setenv("GQ_MOCK_AGY_SCENARIO", tt.scenario)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			snapshot, identity, err := client.Usage(ctx, dir)
+			if tt.want == nil {
+				if err != nil || len(snapshot.Groups) != 1 || identity == "" {
+					t.Fatalf("mock successful refresh was not verified: %v", err)
+				}
+			} else if err == nil || (!errors.Is(err, tt.want) && err.Error() != tt.want.Error()) {
+				t.Fatalf("sanitized error = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestHungAgyCleansUpDescendants(t *testing.T) {
+	t.Setenv("GQ_MOCK_AGY_SCENARIO", "hung-root")
+	pidFile := filepath.Join(t.TempDir(), "mock-child-pid")
+	t.Setenv("GQ_MOCK_AGY_CHILD_PID", pidFile)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- runCommand(exec.CommandContext(ctx, os.Args[0])) }()
+	var pid uint64
+	for pid == 0 && ctx.Err() == nil {
+		if body, err := os.ReadFile(pidFile); err == nil {
+			pid, _ = strconv.ParseUint(string(body), 10, 32)
+		}
+		if pid == 0 {
+			time.Sleep(25 * time.Millisecond)
+		}
+	}
+	if pid == 0 {
+		t.Fatal("mock descendant never started")
+	}
+	process, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(process)
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("hung subprocess returned success")
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("hung subprocess was not reaped")
+	}
+	if status, err := windows.WaitForSingleObject(process, 1000); status != windows.WAIT_OBJECT_0 || err != nil {
+		t.Fatalf("hung descendant was not reaped: %d, %v", status, err)
+	}
+}
+
+func TestRepeatedHungRequestsReleaseGoroutines(t *testing.T) {
+	client, dir := mockRuntime(t)
+	t.Setenv("GQ_MOCK_AGY_SCENARIO", "hung")
+	tryTimeout := func() {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		_, _, err := client.Usage(ctx, dir)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("hung usage returned %v", err)
+		}
+	}
+	// Warm up the shared I/O completion port and native scheduler workers.
+	for range 16 {
+		tryTimeout()
+	}
+	var before, after runtime.MemStats
+	for range 3 {
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		baseline, handles := runtime.NumGoroutine(), handleCount(t)
+		for range 24 {
+			tryTimeout()
+		}
+		runtime.GC()
+		runtime.ReadMemStats(&after)
+		heapChange := int64(after.HeapAlloc) - int64(before.HeapAlloc)
+		goroutines, remaining := runtime.NumGoroutine(), handleCount(t)
+		if heapChange > 1<<20 {
+			t.Fatalf("24 canceled requests increased post-GC live heap by %d bytes", heapChange)
+		}
+		t.Logf("24 canceled requests: goroutines %d to %d, handles %d to %d, post-GC heap change %d bytes",
+			baseline, goroutines, handles, remaining, heapChange)
+		if goroutines <= baseline && remaining <= handles {
+			return
+		}
+	}
+	t.Fatal("no stable goroutine and handle count across three cancellation batches")
+}
+
+var getProcessHandleCount = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetProcessHandleCount")
+
+func handleCount(t *testing.T) uint32 {
+	t.Helper()
+	var count uint32
+	ret, _, err := getProcessHandleCount.Call(uintptr(windows.CurrentProcess()), uintptr(unsafe.Pointer(&count)))
+	if ret == 0 {
+		t.Fatalf("get process handle count: %v", err)
+	}
+	return count
+}
+
+func mockRuntime(t *testing.T) (Client, string) {
+	t.Helper()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := mockSession(dir); err != nil {
+		t.Fatal(err)
+	}
+	return Client{path: binary}, dir
+}
+
+func mockSession(dir string) error {
+	config := filepath.Join(dir, ".gemini", "antigravity-cli")
+	if err := os.MkdirAll(config, 0700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(config, "antigravity-oauth-token"), []byte("fixture, not a credential"), 0600)
+}

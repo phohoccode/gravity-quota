@@ -1,0 +1,93 @@
+# GravityQuota
+
+GravityQuota (`gq`) theo dõi quota và thời điểm reset của nhiều tài khoản Google Antigravity trong cùng một Windows user. Mỗi profile dùng phiên Google OAuth riêng do Antigravity CLI quản lý. TUI chỉ đọc quota.
+
+## Cài đặt trên Windows
+
+Cần Windows x64, ổ NTFS cục bộ và Antigravity CLI chính thức v1.5.22 trở lên. Phiên bản đã dùng trong phép thử với hai tài khoản là `agy` 1.5.27. Cài `agy` riêng theo hướng dẫn của Google. [Cài Antigravity CLI](https://antigravity.google/docs/cli/install/)
+
+Sau khi build `dist\gq.exe`, chạy các lệnh sau trong PowerShell. Script cài theo Windows user hiện tại, chép `gq.exe` vào `%LOCALAPPDATA%\Programs\GravityQuota` và thêm thư mục vào `PATH`. Có thể chạy lại lệnh cài để cập nhật. Nếu dùng bản portable, gọi `dist\gq.exe` trực tiếp.
+
+```powershell
+.\scripts\install-windows.ps1
+gq version
+```
+
+Gỡ chương trình bằng `.\scripts\install-windows.ps1 -Uninstall`. Phiên, cache và profile nằm trong thư mục dữ liệu riêng.
+
+## Thiết lập profile
+
+```powershell
+gq add personal
+gq login personal
+gq add work
+gq login work
+gq refresh --json
+gq watch
+```
+
+Trong `gq login`, chọn Google OAuth trong `agy` và đăng nhập trong trình duyệt. Khi trang xác thực hiển thị mã, sao chép mã rồi dán vào ô nhập mã trong chính cửa sổ terminal đang chạy `agy`. Nhấn Enter, chờ đăng nhập thành công rồi gõ `/quit`. [Hướng dẫn đăng nhập của Google](https://codelabs.developers.google.com/sdd-agy-cli?hl=en#4)
+
+`gq` xác minh danh tính bằng một truy vấn quota mới trước khi liên kết tài khoản với profile. `agy` quản lý OAuth và tự làm mới access token. Khi phiên đã bị thu hồi hoặc `agy` yêu cầu xác thực lại, chạy `gq login <profile>` với tài khoản ban đầu. Phiên đăng nhập mới được kiểm chứng trước khi thay phiên cũ. Để dùng tài khoản khác, tạo profile tên mới.
+
+## Lệnh
+
+| Lệnh | Hành vi |
+| --- | --- |
+| `add <profile>` | Tạo profile có ACL riêng. Tên dùng 1–32 chữ thường ASCII, chữ số hoặc dấu gạch nối, bắt đầu bằng chữ hoặc số. |
+| `login <profile>` | Mở luồng OAuth trong `agy` và kiểm tra phiên khi thoát. |
+| `list` | Liệt kê profile. |
+| `migrate <profile> [profile ...] --from <dir>` | Xác minh rồi nhập một lô profile từ thư mục GravityQuota cũ. |
+| `quota [profile ...]` | Đọc quota, ưu tiên cache mới còn gắn với phiên đã xác minh. |
+| `refresh [profile ...]` | Bỏ qua TTL cache và tuân thủ backoff. |
+| `watch [profile ...]` | TUI cập nhật định kỳ. Dùng ↑/↓ để cuộn, `r` để làm mới và `q` để thoát. |
+| `doctor [--live]` | Kiểm tra phiên bản, ACL và phiên đăng nhập đã lưu. Thêm `--live` để xác minh quota qua nguồn chính thức. |
+| `remove <profile> --yes` | Xóa profile, cache và phiên lưu trên máy. |
+| `version` | In phiên bản GravityQuota. |
+| `probe` | Chẩn đoán schema trên phiên `agy` mặc định của Windows user. |
+
+`quota` và `refresh` hỗ trợ `--json`. Bỏ danh sách tên để đọc mọi profile. CLI trả mã khác 0 khi có profile lỗi, kể cả khi in được cache cũ. Giá trị mặc định là hai truy vấn đồng thời mỗi tiến trình, timeout 30 giây mỗi truy vấn, TTL 45 giây và chu kỳ TUI 60 giây. Dùng `--concurrency`, `--timeout`, `--cache-ttl` và `watch --interval` để điều chỉnh.
+
+| Trạng thái | Ý nghĩa |
+| --- | --- |
+| `live` | Quota mới từ Antigravity, đã khớp tài khoản của profile. |
+| `cached` | Quota trong TTL, khớp metadata của phiên đã xác minh. |
+| `stale` | Quota từ lần thành công trước, khi một truy vấn gặp lỗi tạm thời nhưng phiên vẫn khớp. |
+| `unavailable` | Phiên cần đăng nhập, profile lỗi hoặc không có cache đủ tin cậy. `needs_login: true` hướng dẫn công cụ gọi CLI yêu cầu người dùng đăng nhập lại. |
+
+`watch` cập nhật countdown mỗi giây ngay tại terminal. Lần tải đầu và các lượt tự động ưu tiên cache, còn `r` yêu cầu dữ liệu mới. Một lượt refresh đang chạy sẽ hoàn tất trước lượt mới. Các lần nhấn `r` cách nhau ít nhất 5 giây. Lỗi tạm thời áp dụng exponential backoff từ 5 giây đến 5 phút cho cả refresh tự động và thủ công.
+
+`gq` tìm `agy` trên PATH hoặc ở thư mục cài mặc định. Dùng `--agy C:\path\to\agy.exe` khi cần. Dữ liệu mặc định ở `%LOCALAPPDATA%\GravityQuota`. Với `--data-dir`, chỉ định đường dẫn tuyệt đối của một thư mục con mới trên NTFS. Thư mục cha phải tồn tại.
+
+## Chuyển từ thư mục thử nghiệm
+
+```powershell
+$source = 'C:\path\to\mvp\profiles'
+gq migrate --from $source alpha beta
+gq doctor --live
+gq watch alpha beta
+```
+
+Lệnh trên dùng thư mục đích mặc định. Có thể chọn đích riêng bằng `--data-dir`. Dừng các lượt `watch` đang dùng thư mục nguồn trước khi chuyển. Migration sao chép file phiên do `agy` quản lý và liên kết tài khoản, sau đó dùng `agy` xác minh quota để tạo cache mới ở đích. Profile chưa đăng nhập được chuyển dưới dạng profile chưa có phiên. Lịch sử chat, log và cache cũ của `agy` nằm ở thư mục nguồn.
+
+CLI chỉ công bố lô mới sau khi toàn bộ profile trong lô đã được xác minh. Nếu ghi đích thất bại, CLI hoàn tác phần đã ghi. Nếu tiến trình bị ngắt giữa khi ghi, chạy lại `gq migrate` ở cùng đích để hoàn tác và thử lại. Chạy lại từ cùng nguồn sẽ giữ các profile đã nhập. Profile có tên trùng từ nguồn khác được bảo toàn và lệnh báo lỗi. Nếu cần thời gian cho lô lớn, tăng `--timeout` để bao phủ toàn bộ lô.
+
+Dùng một thư mục cho mỗi phiên sau khi chuyển. Kiểm tra cả hai profile ở đích qua `gq doctor --live` trước khi cân nhắc xóa từng profile cũ bằng `gq --data-dir $source remove <profile> --yes`. `migrate` giữ nguyên phiên ở nguồn ngay cả khi đích đã sẵn sàng.
+
+## Lưu trữ và kiểm chứng
+
+Mỗi thư mục profile có DACL riêng cấp quyền cho Windows user hiện tại và SYSTEM. `agy` tự đọc và ghi file phiên. `gq` kiểm tra ACL, hard link và metadata của các file quản lý. Chẩn đoán cần đối chiếu danh tính đi qua named pipe riêng rồi được xử lý trong bộ nhớ. Cache lưu quota, metadata phiên và dấu vân tay danh tính. Windows Job Object giới hạn tiến trình con của `agy` trong các truy vấn nền. Các tiến trình chạy dưới cùng Windows user vẫn thuộc cùng một ranh giới tin cậy.
+
+Chi tiết về lưu trữ, giới hạn tương thích và bằng chứng kiểm thử nằm trong [tài liệu MVP](docs/mvp.md). [Tài liệu PoC](docs/research.md) ghi lại các thử nghiệm trước khi xây MVP.
+
+## Build
+
+Cần Go 1.24 trở lên.
+
+```powershell
+go test ./...
+go vet ./...
+.\scripts\build-windows.ps1
+```
+
+Nếu dùng Go portable, truyền `-Go C:\path\to\go.exe`. Build tạo `dist\gq.exe` cho `windows/amd64`. Để chạy race detector trên Windows x64, dùng toolchain C tương thích MinGW-w64, đặt `CGO_ENABLED=1` rồi chạy `go test -race ./...`.

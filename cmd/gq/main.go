@@ -1,0 +1,341 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"gravityquota/internal/agy"
+	"gravityquota/internal/dashboard"
+	"gravityquota/internal/profiles"
+)
+
+var version = "0.2.0"
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if err := rootCommand().ExecuteContext(ctx); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return
+		}
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func rootCommand() *cobra.Command {
+	cfg := settings{}
+	root := &cobra.Command{
+		Use:           "gq",
+		Short:         "GravityQuota — quota monitor for isolated Antigravity profiles",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		Version:       version,
+	}
+	flags := root.PersistentFlags()
+	flags.StringVar(&cfg.binary, "agy", "", "Absolute path to the official Antigravity CLI")
+	flags.StringVar(&cfg.root, "data-dir", "", "Private profile directory (default: %LOCALAPPDATA%\\GravityQuota)")
+	flags.DurationVar(&cfg.timeout, "timeout", 30*time.Second, "Timeout per quota request")
+	flags.DurationVar(&cfg.ttl, "cache-ttl", 45*time.Second, "Maximum age for a cache hit")
+	flags.IntVar(&cfg.workers, "concurrency", 2, "Maximum simultaneous requests per gq process")
+	probe := &cobra.Command{
+		Use:   "probe",
+		Short: "Inspect the JSON schema returned by the active Antigravity session",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if cfg.timeout <= 0 {
+				return fmt.Errorf("--timeout must be positive")
+			}
+			ctx, cancel := context.WithTimeout(cmd.Context(), cfg.timeout)
+			defer cancel()
+			result, err := agy.Probe(ctx, cfg.binary)
+			if err != nil {
+				return err
+			}
+			encoder := json.NewEncoder(cmd.OutOrStdout())
+			encoder.SetIndent("", "  ")
+			return encoder.Encode(result)
+		},
+	}
+	root.AddCommand(probe, cfg.add(), cfg.remove(), cfg.list(), cfg.login(), cfg.migrate(), cfg.quota(false), cfg.quota(true), cfg.watch(), cfg.doctor())
+	root.AddCommand(&cobra.Command{
+		Use: "version", Short: "Show the GravityQuota version", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), "gq "+version)
+			return err
+		},
+	})
+	return root
+}
+
+type settings struct {
+	binary, root string
+	timeout, ttl time.Duration
+	workers      int
+}
+
+func (c *settings) open(ctx context.Context) (profiles.Service, string, error) {
+	if c.timeout <= 0 || c.ttl < 0 || c.workers < 1 || c.workers > 32 {
+		return profiles.Service{}, "", errors.New("require a positive timeout, a nonnegative cache TTL and concurrency between 1 and 32")
+	}
+	store, err := profiles.Open(c.root)
+	if err != nil {
+		return profiles.Service{}, "", err
+	}
+	client, err := agy.Open(c.binary)
+	if err != nil {
+		return profiles.Service{}, "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	agyVersion, err := client.Version(ctx)
+	return profiles.Service{Store: store, Client: client, Timeout: c.timeout, TTL: c.ttl, Workers: c.workers}, agyVersion, err
+}
+
+func (c *settings) modify(cmd *cobra.Command, use func(context.Context, profiles.Store) error) error {
+	if c.timeout <= 0 {
+		return errors.New("--timeout must be positive")
+	}
+	store, err := profiles.Open(c.root)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(cmd.Context(), c.timeout)
+	defer cancel()
+	return use(ctx, store)
+}
+
+func (c *settings) add() *cobra.Command {
+	return &cobra.Command{
+		Use: "add <profile>", Short: "Create an empty private profile", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return c.modify(cmd, func(ctx context.Context, store profiles.Store) error {
+				if err := store.Add(ctx, args[0]); err != nil {
+					return err
+				}
+				_, err := fmt.Fprintln(cmd.OutOrStdout(), "Profile created. Run gq login "+args[0]+" to sign in.")
+				return err
+			})
+		},
+	}
+}
+
+func (c *settings) remove() *cobra.Command {
+	var yes bool
+	cmd := &cobra.Command{
+		Use: "remove <profile>", Short: "Delete a profile and its local session", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !yes {
+				return errors.New("add --yes to confirm deletion of the local profile, session and cache")
+			}
+			return c.modify(cmd, func(ctx context.Context, store profiles.Store) error {
+				return store.Remove(ctx, args[0])
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&yes, "yes", false, "Confirm local profile deletion")
+	return cmd
+}
+
+func (c *settings) list() *cobra.Command {
+	return &cobra.Command{
+		Use: "list", Short: "List managed profiles", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return c.modify(cmd, func(ctx context.Context, store profiles.Store) error {
+				names, err := store.List(ctx)
+				if err != nil {
+					return err
+				}
+				for _, name := range names {
+					if _, err := fmt.Fprintln(cmd.OutOrStdout(), name); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+		},
+	}
+}
+
+func (c *settings) login() *cobra.Command {
+	var loginTimeout time.Duration
+	cmd := &cobra.Command{
+		Use: "login <profile>", Short: "Sign in with Google through the official agy CLI", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if loginTimeout <= 0 {
+				return errors.New("--login-timeout must be positive")
+			}
+			svc, _, err := c.open(cmd.Context())
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(cmd.ErrOrStderr(), "Sign in with Google in your browser. If you receive an authorization code, paste it into the agy prompt in this terminal. Once signed in, type /quit so gq can verify this profile.")
+			ctx, cancel := context.WithTimeout(cmd.Context(), loginTimeout)
+			defer cancel()
+			if err := svc.Login(ctx, args[0]); err != nil {
+				return err
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), "Verified isolated session for "+args[0]+".")
+			return err
+		},
+	}
+	cmd.Flags().DurationVar(&loginTimeout, "login-timeout", 10*time.Minute, "Maximum duration for interactive Google sign-in")
+	return cmd
+}
+
+func (c *settings) migrate() *cobra.Command {
+	var from string
+	cmd := &cobra.Command{
+		Use: "migrate <profile> [profile ...]", Short: "Import and verify profiles from an existing data directory",
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, names []string) error {
+			if from == "" {
+				return errors.New("supply the absolute source directory with --from")
+			}
+			source, err := profiles.OpenExisting(from)
+			if err != nil {
+				return fmt.Errorf("open migration source: %w", err)
+			}
+			svc, _, err := c.open(cmd.Context())
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(cmd.Context(), c.timeout)
+			defer cancel()
+			if err := svc.MigrateFrom(ctx, source, names); err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Profiles available at the destination: %s. Source profiles retained.\n", strings.Join(names, ", "))
+			return err
+		},
+	}
+	cmd.Flags().StringVar(&from, "from", "", "Absolute path to the existing GravityQuota data directory")
+	return cmd
+}
+
+func (c *settings) quota(force bool) *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use: "quota [profile ...]", Short: "Display quota and reset times",
+		RunE: func(cmd *cobra.Command, names []string) error {
+			svc, _, err := c.open(cmd.Context())
+			if err != nil {
+				return err
+			}
+			results, err := svc.Query(cmd.Context(), names, force)
+			if err != nil {
+				return err
+			}
+			return outputResults(cmd, results, asJSON)
+		},
+	}
+	if force {
+		cmd.Use = "refresh [profile ...]"
+		cmd.Short = "Request fresh quota for the selected profiles"
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Write machine-readable results")
+	return cmd
+}
+
+func outputResults(cmd *cobra.Command, results []profiles.Result, asJSON bool) error {
+	var err error
+	if asJSON {
+		encoder := json.NewEncoder(cmd.OutOrStdout())
+		encoder.SetIndent("", "  ")
+		err = encoder.Encode(results)
+	} else {
+		err = dashboard.Print(cmd.OutOrStdout(), results)
+	}
+	if err != nil {
+		return err
+	}
+	for _, result := range results {
+		if result.Error != "" {
+			return errors.New("one or more quota requests failed")
+		}
+	}
+	return nil
+}
+
+func (c *settings) watch() *cobra.Command {
+	var interval time.Duration
+	cmd := &cobra.Command{
+		Use: "watch [profile ...]", Short: "Monitor profiles in the terminal",
+		RunE: func(cmd *cobra.Command, names []string) error {
+			if interval < 5*time.Second {
+				return errors.New("--interval must be at least 5s")
+			}
+			svc, _, err := c.open(cmd.Context())
+			if err != nil {
+				return err
+			}
+			return dashboard.Watch(cmd.Context(), svc, names, interval)
+		},
+	}
+	cmd.Flags().DurationVar(&interval, "interval", time.Minute, "Time between automatic refresh cycles")
+	return cmd
+}
+
+func (c *settings) doctor() *cobra.Command {
+	var live bool
+	cmd := &cobra.Command{
+		Use: "doctor", Short: "Check the CLI, profile ACLs and session status", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			svc, agyVersion, err := c.open(cmd.Context())
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "gq %s · agy %s\nProtected Windows profile directory: %s\n", version, agyVersion, svc.Root)
+			names, err := svc.List(cmd.Context())
+			if err != nil {
+				return err
+			}
+			var failed bool
+			for _, name := range names {
+				ctx, cancel := context.WithTimeout(cmd.Context(), c.timeout)
+				err := svc.With(ctx, name, func(p profiles.Profile) error {
+					stamp, err := p.CheckSession()
+					if err != nil {
+						return err
+					}
+					state, err := p.Load()
+					switch {
+					case err != nil:
+						return err
+					case stamp == "" || state.Binding == "" || state.NeedsLogin && stamp == state.SessionStamp:
+						fmt.Fprintf(cmd.OutOrStdout(), "%s: sign-in needed\n", name)
+					default:
+						fmt.Fprintf(cmd.OutOrStdout(), "%s: protected session and account binding present\n", name)
+					}
+					return nil
+				})
+				cancel()
+				if err != nil {
+					fmt.Fprintf(cmd.OutOrStdout(), "%s: %v\n", name, err)
+					failed = true
+				}
+			}
+			if failed {
+				return errors.New("one or more profiles failed the local checks")
+			}
+			if live {
+				results, err := svc.Query(cmd.Context(), names, true)
+				if err != nil {
+					return err
+				}
+				return outputResults(cmd, results, false)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&live, "live", false, "Also verify the current account and quota with agy")
+	return cmd
+}

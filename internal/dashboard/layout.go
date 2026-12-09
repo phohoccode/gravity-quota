@@ -13,6 +13,9 @@ func (a area) contains(x, y int) bool {
 	return x >= a.x && x < a.x+a.width && y >= a.y && y < a.y+a.height
 }
 
+func (a area) contentWidth() int  { return frameContentWidth(a.width) }
+func (a area) contentHeight() int { return frameContentHeight(a.height) }
+
 type binding struct {
 	caption, label string
 	key            tea.KeyMsg
@@ -36,6 +39,7 @@ func (b binding) width() int { return ansi.StringWidth(b.caption) + 1 + ansi.Str
 type screenLayout struct {
 	width, height, statusY int
 	body, sidebar, quota   area
+	quotaGrid              quotaGrid
 	footer                 [][]binding
 }
 
@@ -86,7 +90,10 @@ func (m manager) layout() screenLayout {
 			quota.height -= sidebar.height
 		}
 	}
-	return screenLayout{width: width, height: height, body: body, sidebar: sidebar, quota: quota, statusY: statusY, footer: footer}
+	return screenLayout{
+		width: width, height: height, body: body, sidebar: sidebar, quota: quota,
+		quotaGrid: newQuotaGrid(quota.contentWidth()), statusY: statusY, footer: footer,
+	}
 }
 
 func (l screenLayout) footerKey(x, y int) (tea.KeyMsg, bool) {

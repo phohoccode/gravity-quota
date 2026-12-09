@@ -168,8 +168,8 @@ func drawDashboard(m manager, t theme, l screenLayout, canvas []string) {
 		sidebar = t.frame(title, m.sidebarRows(t, l.sidebar), l.sidebar.width, l.sidebar.height, !m.quotaFocus)
 	}
 	q := l.quota
-	rows := m.quotaRows(t, q.width-4)
-	visible := max(0, q.height-2)
+	rows := m.quotaRows(t, l.quotaGrid)
+	visible := q.contentHeight()
 	start := min(m.quotaOffset, max(0, len(rows)-visible))
 	title := "Quota"
 	if len(rows) > visible && visible > 0 {
@@ -190,7 +190,7 @@ func drawDashboard(m manager, t theme, l screenLayout, canvas []string) {
 
 func (m manager) sidebarAccounts(height int) []int {
 	matches := m.matching()
-	room := height - 2
+	room := frameContentHeight(height)
 	if m.searching || m.search.Value() != "" {
 		room--
 	}
@@ -203,7 +203,7 @@ func (m manager) sidebarAccounts(height int) []int {
 }
 
 func (m manager) sidebarRows(t theme, rect area) []string {
-	width := rect.width - 4
+	width := rect.contentWidth()
 	var result []string
 	if m.searching {
 		input := m.search
@@ -258,7 +258,7 @@ func centeredDialog(t theme, body area, title string, content []string) (int, []
 	width := min(body.width, 64)
 	var wrapped []string
 	for _, line := range content {
-		wrapped = append(wrapped, strings.Split(ansi.Wrap(line, max(1, width-4), ""), "\n")...)
+		wrapped = append(wrapped, strings.Split(ansi.Wrap(line, max(1, frameContentWidth(width)), ""), "\n")...)
 	}
 	height := min(body.height, len(wrapped)+4)
 	top := body.y + max(0, (body.height-height)/2)

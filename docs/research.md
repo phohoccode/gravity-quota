@@ -106,3 +106,12 @@ Ngày 2026-12-09, kiểm tra `gq 0.2.0` trên Windows amd64 với `agy 1.5.27`, 
 | `TestLiveEmptyProfile` với `GQ_TEST_AGY` trỏ tới `agy 1.5.27` | Home mới xác minh được storage riêng và không nhận phiên đăng nhập của host. |
 | `go build -trimpath -ldflags '-s -w' -o dist\gq.exe ./cmd/gq` | Build Windows amd64 với `CGO_ENABLED=0`. `dist\gq.exe version` trả `gq 0.2.0`. |
 | Linux amd64 và macOS amd64 | Kiểm tra biên dịch. |
+
+## Căn cột quota trên Windows Terminal
+
+Ngày 2026-12-09, kiểm tra `gq 0.2.0` build Windows amd64 bằng Go 1.27.5 trên Windows Terminal 1.25.3131.0. Luồng cũ căn phải cả cụm thanh, phần trăm và reset theo chiều dài nội dung từng hàng. Khi reset thiếu hoặc countdown đổi số chữ số, vị trí bắt đầu của thanh và phần trăm thay đổi.
+
+Quota Panel tính một lưới năm cột từ chiều rộng bên trong khung. Mọi nhóm dùng chung các độ rộng này. Cột Remaining căn phải, hai cột reset căn trái và có dấu gạch ngang khi thiếu thời gian reset. Mỗi thanh chiếm một vùng cố định, với một dòng đệm giữa các hàng quota. Khi vùng quota hẹp, thông tin reset chuyển xuống dòng phụ của mọi hàng. Cắt nhãn và đo cột theo số ô hiển thị Unicode và ANSI.
+
+- `go test -count=1 ./...` và `go vet ./...` đạt trên Windows. Test căn cột kiểm tra nhiều nhóm, nhãn Unicode dài, `2.5%`, `50.0%`, `100.0%`, reset thiếu và countdown đổi độ dài. Test cũng kiểm tra chế độ reset xuống dòng ở 62 × 24.
+- Chụp trực tiếp `dist\gq.exe` trong Windows Terminal với dữ liệu quota giả lập. Console báo đúng 80 × 24, 100 × 30, 120 × 40 và 160 × 50. Ảnh lưu cục bộ trong `dist\validation\quota-grid`. Lượt 160 × 50 dùng Windows Terminal Portable cùng phiên bản và phông 10 pt để vừa màn hình. [Windows Terminal Portable](https://learn.microsoft.com/en-us/windows/terminal/distributions#windows-terminal-portable)

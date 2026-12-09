@@ -75,7 +75,7 @@ func (m manager) key(key tea.KeyMsg) (manager, tea.Cmd) {
 			step = -1
 		}
 		if name == "pgup" || name == "pgdown" {
-			step *= max(1, m.layout().quota.height-4)
+			step *= max(1, m.layout().quota.contentHeight()-2)
 		}
 		if m.quotaFocus || name == "pgup" || name == "pgdown" {
 			m.scrollQuota(step)
@@ -326,9 +326,9 @@ func (m *manager) moveSelection(step int) {
 }
 
 func (m *manager) scrollQuota(step int) {
-	r := m.layout().quota
-	rows := m.quotaRows(m.palette(), r.width-4)
-	m.quotaOffset = min(max(0, m.quotaOffset+step), max(0, len(rows)-(r.height-2)))
+	layout := m.layout()
+	rows := m.quotaRows(m.palette(), layout.quotaGrid)
+	m.quotaOffset = min(max(0, m.quotaOffset+step), max(0, len(rows)-layout.quota.contentHeight()))
 }
 
 func (m manager) mouse(msg tea.MouseMsg) (manager, tea.Cmd) {

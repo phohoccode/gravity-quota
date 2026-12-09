@@ -88,11 +88,14 @@ func (t theme) glyph(unicode, ascii string) string {
 	return unicode
 }
 
+func frameContentWidth(width int) int   { return max(0, width-4) }
+func frameContentHeight(height int) int { return max(0, height-2) }
+
 func fit(s string, width int, tail string) string {
 	if width <= 0 {
 		return ""
 	}
-	if len(s) <= width {
+	if ansi.StringWidth(s) <= width {
 		return s
 	}
 	if ansi.StringWidth(tail) >= width {
@@ -124,16 +127,16 @@ func (t theme) frame(title string, lines []string, width, height int, focused bo
 	}
 	horizontal := t.glyph("─", "-")
 	vertical := t.border.Render(t.glyph("│", "|"))
-	contentWidth := width - 4
+	contentWidth := frameContentWidth(width)
 	lineColor := t.border
 	if focused {
 		lineColor = t.brand
 	}
-	label := fit(" "+title+" ", width-4, t.glyph("…", "..."))
+	label := fit(" "+title+" ", contentWidth, t.glyph("…", "..."))
 	linesOut := make([]string, 0, height)
 	linesOut = append(linesOut, lineColor.Render(t.glyph("╭", "+")+horizontal)+t.strong.Render(label)+
 		lineColor.Render(strings.Repeat(horizontal, width-3-ansi.StringWidth(label))+t.glyph("╮", "+")))
-	for i := range height - 2 {
+	for i := range frameContentHeight(height) {
 		line := ""
 		if i < len(lines) {
 			line = fit(lines[i], contentWidth, t.glyph("…", "..."))

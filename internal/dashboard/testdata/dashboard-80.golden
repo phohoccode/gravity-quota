@@ -6,18 +6,18 @@
 │ ▌ profile-1                                                             Live │
 │   profile-2                                                           Cached │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-╭─ Quota  1-11/13 ─────────────────────────────────────────────────────────────╮
+╭─ Quota  1-11/17 ─────────────────────────────────────────────────────────────╮
 │ profile-1                                                               Live │
 │                                                                              │
+│ Limit               Progress        Remaining  Reset at      Resets in       │
 │ Provider α 模型                                                              │
-│   Weekly budget                     ██████░░░░░░ 50.0%  Dec 9 07:00 · in 30s │
-│   Short window                    ██████░░░░░░ 50.0%  Reset time unavailable │
+│ Weekly budget       ██████░░░░░░        50.0%  Dec 09 07:00  30s             │
+│                                                                              │
+│ Short window        ██████░░░░░░        50.0%  —             —               │
 │                                                                              │
 │ Provider long-window allocation                                              │
-│   Weekly budget                     ██████░░░░░░ 50.0%  Dec 9 07:00 · in 30s │
-│   Short window                    ██████░░░░░░ 50.0%  Reset time unavailable │
+│ Weekly budget       ██████░░░░░░        50.0%  Dec 09 07:00  30s             │
 │                                                                              │
-│ Provider shared allocation                                                   │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  Ready                                                           Live  07:00:00
  / Find   R Refresh   A Add   L Sign in   N Rename   D Remove   S Settings

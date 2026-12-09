@@ -2,11 +2,17 @@
 
 GravityQuota (`gq`) theo dõi quota và thời điểm reset của nhiều tài khoản Google Antigravity trong cùng một Windows user. Mỗi profile dùng phiên Google OAuth riêng do Antigravity CLI quản lý. TUI chỉ đọc quota.
 
-## Cài đặt trên Windows
+## Mở trên Windows
 
-Cần Windows x64, ổ NTFS cục bộ và Antigravity CLI chính thức v1.5.22 trở lên. Phiên bản đã dùng trong phép thử với hai tài khoản là `agy` 1.5.27. Cài `agy` riêng theo hướng dẫn của Google. [Cài Antigravity CLI](https://antigravity.google/docs/cli/install/)
+Cần Windows x64 và ổ NTFS cục bộ. Nhấp đúp vào `gq.exe` hoặc chạy `gq` để mở giao diện quản lý. Nếu máy chưa có Antigravity CLI, chọn **Set up**, dùng phím mũi tên để chọn **Install** rồi nhấn Enter. GravityQuota kiểm tra checksum của bản chính thức từ Google và cài vào thư mục của người dùng Windows. [Hướng dẫn Antigravity CLI của Google](https://antigravity.google/docs/getting-started/?tab=cli)
 
-Sau khi build `dist\gq.exe`, chạy các lệnh sau trong PowerShell. Script cài theo Windows user hiện tại, chép `gq.exe` vào `%LOCALAPPDATA%\Programs\GravityQuota` và thêm thư mục vào `PATH`. Có thể chạy lại lệnh cài để cập nhật. Nếu dùng bản portable, gọi `dist\gq.exe` trực tiếp.
+Chọn **Add first account**, đặt tên rồi chọn Google OAuth khi Antigravity mở. Hoàn tất đăng nhập trong trình duyệt. Nếu Google đưa mã xác thực, dán mã vào cửa sổ Antigravity. Khi đã đăng nhập, nhấn `Ctrl+D` tại ô nhập trống để trở lại GravityQuota và xem quota. [Phím tắt Antigravity](https://antigravity.google/docs/cli/reference/)
+
+Dùng phím mũi tên hoặc chuột để chọn tài khoản, Tab để đổi vùng thao tác, `/` để tìm profile và `O` để mở bảng tổng quan. Dùng `A` để thêm, `L` để đăng nhập lại, `N` để đổi tên, `D` để xóa và `R` để cập nhật quota. Nhấn `?` để xem phím tắt và Esc để quay lại.
+
+Nhấn `S` để chọn chu kỳ cập nhật, chế độ màu và bộ ký tự. Quota tự cập nhật mỗi phút theo mặc định, còn đồng hồ đếm ngược cập nhật tại chỗ mỗi giây. Quy tắc màu dựa trên phần trăm còn lại. Màu xanh lá từ 70%, xanh dương từ 30%, vàng từ 10%, đỏ dưới 10%. Windows Terminal hỗ trợ màu và Unicode tự động. `NO_COLOR` bật chế độ đơn sắc, còn tùy chọn **Terminal characters** cho phép dùng ASCII. Giao diện nhận dữ liệu theo tên profile và dấu vân tay xác thực của phiên.
+
+Dữ liệu mặc định ở `%LOCALAPPDATA%\GravityQuota`. Bản mới mở các profile đã lưu ở đó, kể cả khi bạn thay `gq.exe`. Có thể chạy `dist\gq.exe` trực tiếp sau khi build. Nếu muốn gọi `gq` bằng tên từ PowerShell, script dưới đây cài theo Windows user hiện tại và tự thêm GravityQuota vào `PATH`.
 
 ```powershell
 .\scripts\install-windows.ps1
@@ -15,7 +21,7 @@ gq version
 
 Gỡ chương trình bằng `.\scripts\install-windows.ps1 -Uninstall`. Phiên, cache và profile nằm trong thư mục dữ liệu riêng.
 
-## Thiết lập profile
+## Thiết lập profile bằng dòng lệnh
 
 ```powershell
 gq add personal
@@ -26,7 +32,7 @@ gq refresh --json
 gq watch
 ```
 
-Trong `gq login`, chọn Google OAuth trong `agy` và đăng nhập trong trình duyệt. Khi trang xác thực hiển thị mã, sao chép mã rồi dán vào ô nhập mã trong chính cửa sổ terminal đang chạy `agy`. Nhấn Enter, chờ đăng nhập thành công rồi gõ `/quit`. [Hướng dẫn đăng nhập của Google](https://codelabs.developers.google.com/sdd-agy-cli?hl=en#4)
+Trong `gq login`, dùng cùng quy trình Google OAuth như trên. Sau khi đăng nhập, nhấn `Ctrl+D` tại ô nhập trống để `gq` xác minh phiên.
 
 `gq` xác minh danh tính bằng một truy vấn quota mới trước khi liên kết tài khoản với profile. `agy` quản lý OAuth và tự làm mới access token. Khi phiên đã bị thu hồi hoặc `agy` yêu cầu xác thực lại, chạy `gq login <profile>` với tài khoản ban đầu. Phiên đăng nhập mới được kiểm chứng trước khi thay phiên cũ. Để dùng tài khoản khác, tạo profile tên mới.
 
@@ -40,7 +46,7 @@ Trong `gq login`, chọn Google OAuth trong `agy` và đăng nhập trong trình
 | `migrate <profile> [profile ...] --from <dir>` | Xác minh rồi nhập một lô profile từ thư mục GravityQuota cũ. |
 | `quota [profile ...]` | Đọc quota, ưu tiên cache mới còn gắn với phiên đã xác minh. |
 | `refresh [profile ...]` | Bỏ qua TTL cache và tuân thủ backoff. |
-| `watch [profile ...]` | TUI cập nhật định kỳ. Dùng ↑/↓ để cuộn, `r` để làm mới và `q` để thoát. |
+| `watch [profile ...]` | Dashboard theo dõi quota của các profile được chọn. Dùng Tab để đổi vùng, `r` để làm mới và `q` để thoát. |
 | `doctor [--live]` | Kiểm tra phiên bản, ACL và phiên đăng nhập đã lưu. Thêm `--live` để xác minh quota qua nguồn chính thức. |
 | `remove <profile> --yes` | Xóa profile, cache và phiên lưu trên máy. |
 | `version` | In phiên bản GravityQuota. |
@@ -57,7 +63,7 @@ Trong `gq login`, chọn Google OAuth trong `agy` và đăng nhập trong trình
 
 `watch` cập nhật countdown mỗi giây ngay tại terminal. Lần tải đầu và các lượt tự động ưu tiên cache, còn `r` yêu cầu dữ liệu mới. Một lượt refresh đang chạy sẽ hoàn tất trước lượt mới. Các lần nhấn `r` cách nhau ít nhất 5 giây. Lỗi tạm thời áp dụng exponential backoff từ 5 giây đến 5 phút cho cả refresh tự động và thủ công.
 
-`gq` tìm `agy` trên PATH hoặc ở thư mục cài mặc định. Dùng `--agy C:\path\to\agy.exe` khi cần. Dữ liệu mặc định ở `%LOCALAPPDATA%\GravityQuota`. Với `--data-dir`, chỉ định đường dẫn tuyệt đối của một thư mục con mới trên NTFS. Thư mục cha phải tồn tại.
+`gq` tìm `agy` trên PATH hoặc tại `%LOCALAPPDATA%\agy\bin\agy.exe`. Dùng `--agy C:\path\to\agy.exe` để chọn cụ thể. Với `--data-dir`, chỉ định đường dẫn tuyệt đối của một thư mục con trên NTFS. Thư mục cha phải tồn tại.
 
 ## Chuyển từ thư mục thử nghiệm
 

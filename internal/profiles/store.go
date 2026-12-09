@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +18,8 @@ import (
 
 var profileName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 var driveName = regexp.MustCompile(`^[A-Za-z]:$`)
+
+const DefaultRefreshInterval = time.Minute
 
 type Store struct{ Root string }
 
@@ -108,6 +111,56 @@ func (s Store) List(ctx context.Context) ([]string, error) {
 	return names, nil
 }
 
+type DashboardSettings struct {
+	Interval   time.Duration
+	ASCII      bool
+	Monochrome bool
+}
+
+type dashboardSettingsFile struct {
+	RefreshInterval string `json:"refresh_interval"`
+	ASCII           bool   `json:"ascii,omitempty"`
+	Monochrome      bool   `json:"monochrome,omitempty"`
+}
+
+func (s Store) LoadDashboardSettings(ctx context.Context) (DashboardSettings, error) {
+	defaults := DashboardSettings{Interval: DefaultRefreshInterval}
+	unlock, err := s.lockMigration(ctx)
+	if err != nil {
+		return defaults, err
+	}
+	defer unlock()
+	path := filepath.Join(s.Root, "dashboard.json")
+	var settings dashboardSettingsFile
+	err = readPrivateJSON(path, &settings)
+	if errors.Is(err, os.ErrNotExist) {
+		settings.RefreshInterval = DefaultRefreshInterval.String()
+		return defaults, writePrivateJSON(path, settings)
+	}
+	if err != nil {
+		return defaults, err
+	}
+	interval, err := time.ParseDuration(settings.RefreshInterval)
+	if err != nil || interval < 5*time.Second {
+		return defaults, errors.New("dashboard refresh interval is invalid")
+	}
+	return DashboardSettings{Interval: interval, ASCII: settings.ASCII, Monochrome: settings.Monochrome}, nil
+}
+
+func (s Store) SaveDashboardSettings(ctx context.Context, settings DashboardSettings) error {
+	if settings.Interval < 5*time.Second {
+		return errors.New("dashboard refresh interval is invalid")
+	}
+	unlock, err := s.lockMigration(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return writePrivateJSON(filepath.Join(s.Root, "dashboard.json"), dashboardSettingsFile{
+		RefreshInterval: settings.Interval.String(), ASCII: settings.ASCII, Monochrome: settings.Monochrome,
+	})
+}
+
 func (s Store) locked(ctx context.Context, name string) (Profile, func(), error) {
 	profile, err := s.profile(name)
 	if err != nil {
@@ -154,6 +207,50 @@ func (s Store) Add(ctx context.Context, name string) error {
 		return err
 	}
 	return profile.Check()
+}
+
+// Rename moves the whole profile so its private session and cache keep their identity.
+func (s Store) Rename(ctx context.Context, oldName, newName string) error {
+	oldProfile, err := s.profile(oldName)
+	if err != nil {
+		return err
+	}
+	newProfile, err := s.profile(newName)
+	if err != nil {
+		return err
+	}
+	if oldName == newName {
+		return s.With(ctx, oldName, func(Profile) error { return nil })
+	}
+	unlockMigration, err := s.lockMigration(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlockMigration()
+	names := []string{oldName, newName}
+	slices.Sort(names)
+	for _, name := range names {
+		_, unlock, err := s.locked(ctx, name)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		if err := s.checkPending(name); err != nil {
+			return err
+		}
+	}
+	if err := oldProfile.Check(); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(newProfile.Path); err == nil {
+		return fmt.Errorf("profile %s already exists", newName)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return movePrivatePath(oldProfile.Path, newProfile.Path, false)
 }
 
 func (s Store) Remove(ctx context.Context, name string) error {

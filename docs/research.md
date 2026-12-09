@@ -75,3 +75,14 @@ Lần kiểm tra cài lại đầu tiên trả `FAIL` do PowerShell chuyển gi�
 - `TestSessionRejectsHardLinksAndOpenACL` đạt trên NTFS với file phiên giả lập. Nó tạo hard link và ACL cấp quyền cho Everyone, rồi kiểm tra CLI từ chối cả hai. Thư mục dữ liệu và profile bảo vệ quyền cho Windows user hiện tại và SYSTEM. Thư mục staging ở bên trong ranh giới này.
 - Chẩn đoán của `agy` qua named pipe riêng. CLI chỉ dùng fingerprint và tín hiệu xác thực, lọc lỗi nền thành thông báo có kiểm soát. Kiểm thử mock đưa dữ liệu đánh dấu riêng vào chẩn đoán và xác nhận lỗi trả về đã được lọc. Kiểm tra đặc biệt về expiry chỉ xuất metadata, giữ nguyên access token và refresh token trước phép thử.
 - File phiên vẫn dùng định dạng lưu trữ nguyên bản của `agy`. Windows ACL bảo vệ trước người dùng thường khác. Tiến trình chạy cùng Windows user và quản trị viên có quyền lấy lại sở hữu nằm trong ranh giới tin cậy. Migration giữ thêm một bản phiên ở nguồn cho đến khi người dùng xác nhận đích, vì vậy chỉ dùng một bản để truy vấn sau khi chuyển.
+
+## Kiểm chứng TUI Charm trên Windows
+
+Ngày 2026-12-09, kiểm tra bản Windows amd64 với Go 1.27.5, Antigravity CLI 1.5.27 và Windows Terminal 1.25.3131.0. TUI dùng Bubble Tea v1.3.10, Lip Gloss v1.1.0, Bubbles v0.21.0 và Huh v0.6.0 trong cùng một vòng lặp Bubble Tea. Model điều phối màn hình và gửi tác vụ bất đồng bộ đến các dịch vụ hiện có. View dựng khung từ model. Bubbles cung cấp ô nhập, spinner, thanh quota và bảng tổng quan. Huh cung cấp trường xác nhận, mặc định chọn hủy. Khi đăng nhập, Bubble Tea nhường terminal cho Antigravity rồi nhận lại terminal sau khi lệnh kết thúc.
+
+Khung đơn sắc được tái hiện trong Windows Terminal khi phiên thử nghiệm kế thừa `NO_COLOR=1` và `TERM=dumb`. Phép đo xác nhận console đã bật VT. Hai biến này vắng mặt trong môi trường Windows lưu ở cấp user và machine. Windows Terminal mở với môi trường được nạp lại và lệnh Open của Explorer dùng môi trường sạch đều hiển thị màu Mocha và Unicode. Renderer dùng stdout thật và áp dụng profile màu nhận diện được. Chế độ Unicode và màu có tùy chọn riêng.
+
+- Windows Terminal chạy bản thật ở 80 × 24, 100 × 30, 120 × 40, 160 × 44 và 156 × 41 khi phóng tối đa. Màn hình thử nghiệm giới hạn yêu cầu 160 × 50 xuống 44 dòng. Test bố cục và độ rộng Unicode đạt tại đúng 160 × 50.
+- Kiểm chứng bảng tổng quan, tìm kiếm, thao tác chuột, cấu hình và các trạng thái tải, trống, lỗi, thiếu Antigravity. Trên thư mục kiểm thử riêng, xác nhận tạo, đổi tên, xóa profile và lưu tùy chọn đơn sắc. Luồng đăng nhập mở menu Google OAuth thật của Antigravity.
+- `dist\gq.exe refresh --json` trả trạng thái `live` và hai nhóm quota cho mỗi profile hiện có. Dữ liệu dùng để thao tác TUI trong cửa sổ kiểm thử nằm trong thư mục riêng.
+- `go vet ./...` và `go test -race -count=1 ./...` đạt. Benchmark 32 profile tại 120 × 40 đạt khoảng 0,72 ms mỗi khung và 153 kB cấp phát mỗi lượt trên Intel Core i5-11400H. Countdown chạy cục bộ mỗi giây và chu kỳ truy vấn mặc định là 60 giây.

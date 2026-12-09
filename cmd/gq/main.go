@@ -39,6 +39,15 @@ func rootCommand() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       version,
+		Args:          cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := cfg.validate(); err != nil {
+				return err
+			}
+			return dashboard.Manage(cmd.Context(), dashboard.ManagementOptions{
+				Root: cfg.root, Binary: cfg.binary, Version: version, Timeout: cfg.timeout, TTL: cfg.ttl, Workers: cfg.workers,
+			})
+		},
 	}
 	flags := root.PersistentFlags()
 	flags.StringVar(&cfg.binary, "agy", "", "Absolute path to the official Antigravity CLI")
@@ -82,21 +91,24 @@ type settings struct {
 	workers      int
 }
 
-func (c *settings) open(ctx context.Context) (profiles.Service, string, error) {
+func (c *settings) validate() error {
 	if c.timeout <= 0 || c.ttl < 0 || c.workers < 1 || c.workers > 32 {
-		return profiles.Service{}, "", errors.New("require a positive timeout, a nonnegative cache TTL and concurrency between 1 and 32")
+		return errors.New("require a positive timeout, a nonnegative cache TTL and concurrency between 1 and 32")
+	}
+	return nil
+}
+
+func (c *settings) open(ctx context.Context) (profiles.Service, string, error) {
+	if err := c.validate(); err != nil {
+		return profiles.Service{}, "", err
 	}
 	store, err := profiles.Open(c.root)
 	if err != nil {
 		return profiles.Service{}, "", err
 	}
-	client, err := agy.Open(c.binary)
-	if err != nil {
-		return profiles.Service{}, "", err
-	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	agyVersion, err := client.Version(ctx)
+	client, agyVersion, err := agy.Ready(ctx, c.binary)
 	return profiles.Service{Store: store, Client: client, Timeout: c.timeout, TTL: c.ttl, Workers: c.workers}, agyVersion, err
 }
 
@@ -177,7 +189,7 @@ func (c *settings) login() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintln(cmd.ErrOrStderr(), "Sign in with Google in your browser. If you receive an authorization code, paste it into the agy prompt in this terminal. Once signed in, type /quit so gq can verify this profile.")
+			fmt.Fprintln(cmd.ErrOrStderr(), "Choose Google OAuth and finish in your browser. If Google gives you a code, paste it into the Antigravity prompt. Once signed in, press Ctrl+D at the empty prompt to return to GravityQuota.")
 			ctx, cancel := context.WithTimeout(cmd.Context(), loginTimeout)
 			defer cancel()
 			if err := svc.Login(ctx, args[0]); err != nil {
@@ -273,14 +285,14 @@ func (c *settings) watch() *cobra.Command {
 			if interval < 5*time.Second {
 				return errors.New("--interval must be at least 5s")
 			}
-			svc, _, err := c.open(cmd.Context())
+			svc, agyVersion, err := c.open(cmd.Context())
 			if err != nil {
 				return err
 			}
-			return dashboard.Watch(cmd.Context(), svc, names, interval)
+			return dashboard.Watch(cmd.Context(), svc, names, interval, version, agyVersion)
 		},
 	}
-	cmd.Flags().DurationVar(&interval, "interval", time.Minute, "Time between automatic refresh cycles")
+	cmd.Flags().DurationVar(&interval, "interval", profiles.DefaultRefreshInterval, "Time between automatic refresh cycles")
 	return cmd
 }
 

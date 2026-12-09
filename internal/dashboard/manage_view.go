@@ -1,0 +1,375 @@
+package dashboard
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+
+	"gravityquota/internal/agy"
+	"gravityquota/internal/profiles"
+)
+
+func (m manager) palette() theme {
+	settings := m.preferences
+	if m.panel == settingsPanel {
+		settings = m.draft
+	}
+	renderer := m.renderer
+	if settings.Monochrome {
+		renderer = m.monochrome
+	}
+	return newTheme(renderer, settings.ASCII || m.plainTerminal)
+}
+
+func (m manager) View() string {
+	layout, t := m.layout(), m.palette()
+	canvas := make([]string, layout.height)
+	place := func(y int, line string) {
+		if y >= 0 && y < len(canvas) {
+			canvas[y] = line
+		}
+	}
+	place(0, m.header(t, layout.width))
+	if layout.statusY > 1 {
+		place(1, t.border.Render(strings.Repeat(t.glyph("─", "-"), layout.width)))
+	}
+	if layout.statusY > 2 && m.ready() {
+		place(2, m.summary(t))
+	}
+	if m.panel == overview {
+		body := m.overviewView(t, layout.body)
+		for i, line := range body {
+			place(layout.body.y+i, line)
+		}
+	} else if m.panel != accounts || !m.ready() || len(m.rows) == 0 {
+		title, content := m.dialog(t)
+		top, lines := centeredDialog(t, layout.body, title, content)
+		for i, line := range lines {
+			place(top+i, line)
+		}
+	} else {
+		drawDashboard(m, t, layout, canvas)
+	}
+	status := m.status(t, layout.width-2)
+	place(layout.statusY, t.strip.Render(pad(" "+status, layout.width)))
+	for row, bindings := range layout.footer {
+		var pieces []string
+		for _, b := range bindings {
+			if b.disabled {
+				pieces = append(pieces, t.muted.Render(b.caption+" "+b.label))
+			} else {
+				pieces = append(pieces, t.key.Render(b.caption)+" "+t.text.Render(b.label))
+			}
+		}
+		place(layout.statusY+1+row, " "+strings.Join(pieces, "   "))
+	}
+	for i, line := range canvas {
+		canvas[i] = pad(line, layout.width)
+	}
+	return strings.Join(canvas, "\n")
+}
+
+func (m manager) header(t theme, width int) string {
+	left := " " + t.logo.Render(" GQ ") + "  " + t.strong.Render("GravityQuota")
+	if m.options.Version != "" {
+		left += " " + t.muted.Render("v"+m.options.Version)
+	}
+	var right string
+	indicator := t.glyph("●", "*") + " "
+	switch {
+	case m.storageErr != nil:
+		right = t.danger.Render(indicator + "Storage unavailable")
+	case m.ready():
+		right = t.success.Render(indicator + "Antigravity " + m.providerVersion)
+		for _, row := range m.rows {
+			if row.Status == profiles.Live {
+				right += "  " + t.secondary.Render("Connected")
+				break
+			}
+		}
+	case m.dependencyErr != nil:
+		right = t.warning.Render(indicator + "Setup required")
+	default:
+		right = t.info.Render(indicator + "Checking setup")
+	}
+	return splitLine(left, right+" ", width, t.glyph("…", "..."))
+}
+
+func (m manager) summary(t theme) string {
+	var active, signIn, low int
+	for _, row := range m.rows {
+		switch {
+		case row.NeedsLogin:
+			signIn++
+		case row.Snapshot != nil:
+			active++
+		}
+		if fraction, ok := lowestQuota(row); ok && fraction < .30 {
+			low++
+		}
+	}
+	return fmt.Sprintf(" %s accounts    %s active    %s need sign-in    %s low quota",
+		t.strong.Render(fmt.Sprint(len(m.rows))), t.success.Render(fmt.Sprint(active)), t.warning.Render(fmt.Sprint(signIn)), t.warning.Render(fmt.Sprint(low)))
+}
+
+func (m manager) status(t theme, width int) string {
+	var left, right string
+	row, selected := m.account()
+	switch {
+	case m.busy != "":
+		left = t.info.Render(m.spinner.View() + "  " + m.busy + "...")
+	case m.issue != "":
+		left = t.danger.Render(m.issue)
+	case m.notice != "":
+		left = t.success.Render(m.notice)
+	case m.storageErr != nil:
+		left = t.danger.Render("Data folder unavailable")
+	case m.dependencyErr != nil:
+		left = t.warning.Render("Waiting for Antigravity")
+	case m.searching:
+		left = "Filter accounts by profile name"
+	case selected && row.NeedsLogin:
+		left = t.warning.Render("Google sign-in needed")
+	case selected && row.Error != "":
+		left = t.warning.Render("Last quota refresh did not complete")
+	default:
+		left = "Ready"
+	}
+	if selected {
+		dataStatus, style := statusLabel(t, row)
+		right = style.Render(dataStatus)
+		if row.Snapshot != nil {
+			right += "  " + t.muted.Render(row.Snapshot.FetchedAt.Local().Format("15:04:05"))
+		}
+	}
+	if width >= 98 && !m.nextRefresh.IsZero() && m.ready() && m.busy == "" {
+		if right != "" {
+			right += "  " + t.muted.Render(t.glyph("│", "|")) + "  "
+		}
+		right += t.muted.Render("Next refresh " + m.nextRefresh.Local().Format("15:04:05"))
+	}
+	return splitLine(left, right, width, t.glyph("…", "..."))
+}
+
+func drawDashboard(m manager, t theme, l screenLayout, canvas []string) {
+	var sidebar []string
+	if l.sidebar.width > 0 {
+		title := fmt.Sprintf("Accounts  %d", len(m.rows))
+		if m.searching || m.search.Value() != "" {
+			title = fmt.Sprintf("Accounts  %d/%d", len(m.matching()), len(m.rows))
+		}
+		if !m.quotaFocus {
+			title = t.glyph("◆ ", "* ") + title
+		}
+		sidebar = t.frame(title, m.sidebarRows(t, l.sidebar), l.sidebar.width, l.sidebar.height, !m.quotaFocus)
+	}
+	q := l.quota
+	rows := m.quotaRows(t, q.width-4)
+	visible := max(0, q.height-2)
+	start := min(m.quotaOffset, max(0, len(rows)-visible))
+	title := "Quota"
+	if len(rows) > visible && visible > 0 {
+		title += fmt.Sprintf("  %d-%d/%d", start+1, min(len(rows), start+visible), len(rows))
+	}
+	if m.quotaFocus {
+		title = t.glyph("◆ ", "* ") + title
+	}
+	quota := t.frame(title, rows[start:], q.width, q.height, m.quotaFocus || l.sidebar.width == 0)
+	for i, line := range sidebar {
+		canvas[l.sidebar.y+i] = line
+	}
+	for i, line := range quota {
+		y := q.y + i
+		canvas[y] = pad(canvas[y], q.x) + line
+	}
+}
+
+func (m manager) sidebarAccounts(height int) []int {
+	matches := m.matching()
+	room := height - 2
+	if m.searching || m.search.Value() != "" {
+		room--
+	}
+	if room <= 0 {
+		return nil
+	}
+	selected := max(0, slices.Index(matches, m.selected))
+	start := min(max(0, selected-room+1), max(0, len(matches)-room))
+	return matches[start:min(len(matches), start+room)]
+}
+
+func (m manager) sidebarRows(t theme, rect area) []string {
+	width := rect.width - 4
+	var result []string
+	if m.searching {
+		input := m.search
+		input.Prompt = t.key.Render("/ ")
+		input.TextStyle, input.PlaceholderStyle = t.text, t.muted
+		input.Cursor.Style = t.brand
+		result = append(result, input.View())
+	} else if filter := m.search.Value(); filter != "" {
+		result = append(result, t.muted.Render("/ "+filter))
+	}
+	visible := m.sidebarAccounts(rect.height)
+	if len(visible) == 0 {
+		return append(result, t.muted.Render("No matching accounts"))
+	}
+	for _, i := range visible {
+		row := m.rows[i]
+		label, style := statusLabel(t, row)
+		if row.NeedsLogin {
+			label, style = "Sign in", t.warning
+		}
+		if i == m.selected {
+			line := splitLine(t.glyph("▌ ", "[*] ")+row.Name, label, width, t.glyph("…", "..."))
+			result = append(result, t.selected.Render(line))
+		} else {
+			line := splitLine(t.glyph("  ", "    ")+t.text.Render(row.Name), style.Render(label), width, t.glyph("…", "..."))
+			result = append(result, line)
+		}
+	}
+	return result
+}
+
+func statusLabel(t theme, row profiles.Result) (string, lipgloss.Style) {
+	switch {
+	case row.Status == profiles.Live:
+		return "Live", t.success
+	case row.Status == profiles.Cached:
+		return "Cached", t.info
+	case row.Status == profiles.Stale:
+		return "Stale", t.warning
+	case row.Status == profiles.Unavailable || row.NeedsLogin:
+		return "Unavailable", t.danger
+	default:
+		return "Checking", t.muted
+	}
+}
+
+func (m manager) missingDependency() bool {
+	return m.storageErr == nil && errors.Is(m.dependencyErr, agy.ErrNotInstalled)
+}
+
+func centeredDialog(t theme, body area, title string, content []string) (int, []string) {
+	width := min(body.width, 64)
+	var wrapped []string
+	for _, line := range content {
+		wrapped = append(wrapped, strings.Split(ansi.Wrap(line, max(1, width-4), ""), "\n")...)
+	}
+	height := min(body.height, len(wrapped)+4)
+	top := body.y + max(0, (body.height-height)/2)
+	content = append([]string{""}, wrapped...)
+	lines := t.frame(title, content, width, height, true)
+	margin := strings.Repeat(" ", max(0, (body.width-width)/2))
+	for i := range lines {
+		lines[i] = margin + lines[i]
+	}
+	return top, lines
+}
+
+func (m manager) dialog(t theme) (string, []string) {
+	var heading string
+	var body []string
+	switch m.panel {
+	case installPrompt:
+		heading = "Install Antigravity"
+		body = []string{t.strong.Render("Get the official CLI from Google"), "",
+			t.text.Render("GravityQuota checks the download before installing it for your Windows account."), "",
+			t.muted.Render("After installation, add an account to see its quota.")}
+		if m.busy != "" {
+			body = append(body, "", t.info.Render("Installation can take a few minutes."))
+		}
+	case addForm, renameForm:
+		heading = "Add account"
+		if m.panel == renameForm {
+			heading = "Rename account"
+		}
+		input := m.input
+		input.Prompt, input.TextStyle, input.PlaceholderStyle = t.key.Render(t.glyph("› ", "> ")), t.text, t.muted
+		input.Cursor.Style = t.brand
+		body = []string{t.strong.Render("Profile name"), input.View(), "", t.muted.Render("Use letters, numbers and hyphens.")}
+		if m.panel == renameForm {
+			body = append(body, t.muted.Render("Your Google session and quota stay linked."))
+		}
+	case signInPrompt:
+		heading = "Google sign-in"
+		body = []string{t.strong.Render("Sign in to " + m.target), "",
+			t.text.Render("Choose Google OAuth in Antigravity and finish in your browser."),
+			t.muted.Render("If Google gives you a code, paste it into Antigravity."), "",
+			t.text.Render("Press Ctrl+D at Antigravity's empty prompt to return here.")}
+	case removePrompt:
+		heading = "Remove account"
+		body = []string{t.strong.Render("Remove " + m.target + " from GravityQuota?"), "",
+			t.danger.Render("This deletes its local sign-in and saved quota."),
+			t.muted.Render("Your Google account stays active.")}
+	case settingsPanel:
+		heading = "Settings"
+		glyphs := "Automatic"
+		if m.draft.ASCII {
+			glyphs = "ASCII"
+		}
+		color := "Automatic"
+		if m.draft.Monochrome {
+			color = "Monochrome"
+		}
+		settings := []string{"Automatic refresh    " + m.draft.Interval.String(), "Terminal characters  " + glyphs, "Color mode           " + color}
+		for i, line := range settings {
+			if i == m.settingIndex {
+				body = append(body, t.selected.Render(pad(t.glyph("▌ ", "> ")+line, 38)))
+			} else {
+				body = append(body, t.text.Render("  "+line))
+			}
+		}
+		body = append(body, "", t.muted.Render("Automatic uses the best character set for your terminal."))
+	case shortcuts:
+		heading = "Keyboard shortcuts"
+		body = []string{"Up / Down      Select an account or scroll the focused pane",
+			"Tab            Switch pane focus",
+			"Page Up/Down   Scroll quota details",
+			"/              Find an account",
+			"O              Open all accounts overview",
+			"R              Refresh quota",
+			"Q              Quit"}
+		if !m.watchOnly {
+			body = append(body, "A / L          Add an account or sign in",
+				"N / D          Rename or remove an account", "S              Settings")
+		}
+	default:
+		return m.landing(t)
+	}
+	if m.confirmation != nil && m.busy == "" && (m.panel == installPrompt || m.panel == removePrompt) {
+		body = append(body, strings.Split(strings.TrimSpace(m.confirmation.View()), "\n")...)
+	}
+	if m.issue != "" {
+		body = append(body, "", t.danger.Render(m.issue))
+	}
+	return heading, body
+}
+
+func (m manager) landing(t theme) (string, []string) {
+	switch {
+	case m.storageErr != nil:
+		return "Data unavailable", []string{t.danger.Render("GravityQuota couldn't open its data folder."), "",
+			t.text.Render("Check access to the folder, then press R to recheck.")}
+	case m.missingDependency():
+		return "Get started", []string{t.strong.Render("Set up Antigravity"), "",
+			t.text.Render("Install the official CLI to sign in with Google and see your quota."), t.muted.Render("The setup takes care of the installation folder.")}
+	case m.dependencyErr != nil:
+		return "Antigravity unavailable", []string{t.danger.Render("GravityQuota couldn't start Antigravity."), "",
+			t.text.Render("Open a working installation of Antigravity, then press R to recheck.")}
+	case !m.ready():
+		return "Starting GravityQuota", []string{t.text.Render("Opening your accounts and checking for Antigravity.")}
+	case m.watchOnly:
+		if m.busy != "" {
+			return "Loading quota", []string{t.text.Render("Checking the selected accounts.")}
+		}
+		return "No accounts", []string{t.text.Render("Open GravityQuota to add an account.")}
+	default:
+		return "Your accounts", []string{t.strong.Render("Add your first account"), "",
+			t.text.Render("Sign in with Google to see your remaining quota and when it resets.")}
+	}
+}

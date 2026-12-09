@@ -1,0 +1,432 @@
+package dashboard
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/charmbracelet/bubbles/spinner"
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/huh"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
+
+	"gravityquota/internal/agy"
+	"gravityquota/internal/profiles"
+)
+
+type ManagementOptions struct {
+	Root, Binary, Version string
+	Timeout, TTL          time.Duration
+	Workers               int
+}
+
+func Manage(ctx context.Context, options ManagementOptions) error {
+	m := newManager(options)
+	m.busy = "Checking setup"
+	return runManager(ctx, m)
+}
+
+func Watch(ctx context.Context, svc profiles.Service, names []string, interval time.Duration, version, providerVersion string) error {
+	m := newManager(ManagementOptions{Version: version})
+	m.svc, m.names, m.providerVersion = svc, names, providerVersion
+	m.preferences.Interval = interval
+	m.watchOnly, m.busy = true, "Loading quota"
+	return runManager(ctx, m)
+}
+
+func runManager(ctx context.Context, m manager) error {
+	output := termenv.NewOutput(os.Stdout)
+	restore, err := termenv.EnableVirtualTerminalProcessing(output)
+	if err == nil && restore != nil {
+		defer restore()
+	}
+	m.renderer = lipgloss.NewRenderer(os.Stdout)
+	profile := output.EnvColorProfile()
+	if strings.EqualFold(os.Getenv("TERM"), "dumb") {
+		profile = termenv.Ascii
+	}
+	m.renderer.SetColorProfile(profile)
+	ctx, cancel := context.WithCancel(ctx)
+	m.ctx, m.jobs = ctx, new(sync.Mutex)
+	defer func() {
+		cancel()
+		m.jobs.Lock()
+		m.jobs.Unlock()
+	}()
+	_, err = tea.NewProgram(m, tea.WithOutput(os.Stdout), tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithContext(ctx)).Run()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
+}
+
+type panel int
+
+const (
+	accounts panel = iota
+	installPrompt
+	addForm
+	renameForm
+	signInPrompt
+	removePrompt
+	settingsPanel
+	shortcuts
+	overview
+)
+
+type manager struct {
+	ctx                          context.Context
+	jobs                         *sync.Mutex
+	options                      ManagementOptions
+	svc                          profiles.Service
+	names                        []string
+	watchOnly                    bool
+	providerVersion              string
+	storageErr, dependencyErr    error
+	panel                        panel
+	busy, issue, notice, target  string
+	rows                         []profiles.Result
+	selected, quotaOffset        int
+	search, input                textinput.Model
+	searching                    bool
+	quotaFocus                   bool
+	renderer                     *lipgloss.Renderer
+	monochrome                   *lipgloss.Renderer
+	plainTerminal                bool
+	spinner                      spinner.Model
+	preferences, draft           profiles.DashboardSettings
+	settingIndex                 int
+	confirmation                 *huh.Confirm
+	overviewOffset               int
+	now, nextRefresh, nextManual time.Time
+	width, height                int
+}
+
+func newManager(options ManagementOptions) manager {
+	r := lipgloss.DefaultRenderer()
+	monochrome := lipgloss.NewRenderer(io.Discard)
+	monochrome.SetColorProfile(termenv.Ascii)
+	input := textinput.New()
+	input.Prompt, input.CharLimit = "", 32
+	input.Validate = func(s string) error {
+		if strings.ContainsFunc(s, func(r rune) bool {
+			return r != '-' && (r < 'a' || r > 'z') && (r < '0' || r > '9')
+		}) {
+			return errors.New("Use lowercase letters, numbers and hyphens.")
+		}
+		return nil
+	}
+	search := textinput.New()
+	search.Prompt, search.Placeholder, search.CharLimit = "", "Filter by profile name", 64
+	return manager{
+		options: options, renderer: r, monochrome: monochrome, plainTerminal: asciiTerminal(),
+		spinner: spinner.New(spinner.WithSpinner(spinner.Spinner{Frames: []string{"|", "/", "-", "\\"}, FPS: time.Second / 8})),
+		input:   input, search: search, selected: -1, now: time.Now(),
+		preferences: profiles.DashboardSettings{Interval: profiles.DefaultRefreshInterval},
+	}
+}
+
+type tick time.Time
+
+type loaded struct {
+	results []profiles.Result
+	err     error
+	at      time.Time
+}
+
+type setupResult struct {
+	store                                profiles.Store
+	client                               agy.Client
+	version                              string
+	names                                []string
+	preferences                          profiles.DashboardSettings
+	configErr, storageErr, dependencyErr error
+}
+
+type installResult struct{ err error }
+type preferencesSaved struct{ err error }
+type accountChange struct {
+	form panel
+	name string
+	err  error
+}
+type signInResult struct {
+	name string
+	err  error
+}
+
+func (m manager) Init() tea.Cmd {
+	load := m.setup()
+	if m.watchOnly {
+		load = m.refresh(false)
+	}
+	return tea.Batch(load, m.clock(), m.spinner.Tick, tea.SetWindowTitle("GravityQuota"))
+}
+
+func (m manager) job(limit time.Duration, work func(context.Context) tea.Msg) tea.Cmd {
+	return func() tea.Msg {
+		m.jobs.Lock()
+		defer m.jobs.Unlock()
+		if m.ctx.Err() != nil {
+			return nil
+		}
+		if limit == 0 {
+			return work(m.ctx)
+		}
+		ctx, cancel := context.WithTimeout(m.ctx, limit)
+		defer cancel()
+		return work(ctx)
+	}
+}
+
+func (m manager) setup() tea.Cmd {
+	return m.job(m.options.Timeout, func(ctx context.Context) tea.Msg {
+		var result setupResult
+		result.store, result.storageErr = profiles.Open(m.options.Root)
+		if result.storageErr == nil {
+			result.names, result.storageErr = result.store.List(ctx)
+		}
+		if result.storageErr == nil {
+			result.preferences, result.configErr = result.store.LoadDashboardSettings(ctx)
+			result.client, result.version, result.dependencyErr = agy.Ready(ctx, m.options.Binary)
+		}
+		return result
+	})
+}
+
+func (m manager) clock() tea.Cmd {
+	return tea.Tick(time.Second, func(now time.Time) tea.Msg { return tick(now) })
+}
+
+func (m manager) refresh(force bool) tea.Cmd {
+	return m.job(0, func(ctx context.Context) tea.Msg {
+		rows, err := m.svc.Query(ctx, m.names, force)
+		return loaded{results: rows, err: err, at: time.Now()}
+	})
+}
+
+func (m manager) change(form panel, name string) tea.Cmd {
+	return m.job(m.options.Timeout, func(ctx context.Context) tea.Msg {
+		var err error
+		switch form {
+		case addForm:
+			err = m.svc.Add(ctx, name)
+		case renameForm:
+			err = m.svc.Rename(ctx, m.target, name)
+		case removePrompt:
+			err = m.svc.Remove(ctx, name)
+		}
+		return accountChange{form: form, name: name, err: err}
+	})
+}
+
+func (m manager) savePreferences() tea.Cmd {
+	return m.job(m.options.Timeout, func(ctx context.Context) tea.Msg {
+		return preferencesSaved{err: m.svc.SaveDashboardSettings(ctx, m.draft)}
+	})
+}
+
+func (m manager) signIn(name string) tea.Cmd {
+	session := terminalSignIn{run: func() error {
+		ctx, cancel := context.WithTimeout(m.ctx, 10*time.Minute)
+		defer cancel()
+		return m.svc.Login(ctx, name)
+	}}
+	return tea.Exec(&session, func(err error) tea.Msg { return signInResult{name: name, err: err} })
+}
+
+// Bubble Tea releases the terminal while the official runtime uses its console handles.
+type terminalSignIn struct{ run func() error }
+
+func (s *terminalSignIn) Run() error        { return s.run() }
+func (*terminalSignIn) SetStdin(io.Reader)  {}
+func (*terminalSignIn) SetStdout(io.Writer) {}
+func (*terminalSignIn) SetStderr(io.Writer) {}
+
+func (m manager) ready() bool { return m.providerVersion != "" }
+
+func (m manager) account() (profiles.Result, bool) {
+	if m.selected < 0 || m.selected >= len(m.rows) {
+		return profiles.Result{}, false
+	}
+	return m.rows[m.selected], true
+}
+
+func (m manager) matching() []int {
+	filter := strings.ToLower(strings.TrimSpace(m.search.Value()))
+	matches := make([]int, 0, len(m.rows))
+	for i, row := range m.rows {
+		if strings.Contains(strings.ToLower(row.Name), filter) {
+			matches = append(matches, i)
+		}
+	}
+	return matches
+}
+
+func (m *manager) selectName(name string) {
+	m.selected = -1
+	for _, i := range m.matching() {
+		if m.selected < 0 || m.rows[i].Name == name {
+			m.selected = i
+		}
+		if m.rows[i].Name == name {
+			return
+		}
+	}
+}
+
+func (m manager) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.update(msg)
+	if m.busy == "" && next.busy != "" {
+		cmd = tea.Batch(cmd, next.spinner.Tick)
+	}
+	return next, cmd
+}
+
+func (m manager) update(msg tea.Msg) (manager, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		m.sizeInputs()
+	case tea.KeyMsg:
+		return m.key(msg)
+	case tea.MouseMsg:
+		return m.mouse(msg)
+	case spinner.TickMsg:
+		if m.busy != "" {
+			var cmd tea.Cmd
+			m.spinner, cmd = m.spinner.Update(msg)
+			return m, cmd
+		}
+	case tick:
+		m.now = time.Time(msg)
+		if m.panel == accounts && m.busy == "" && m.ready() && (len(m.rows) > 0 || m.watchOnly) && !m.now.Before(m.nextRefresh) {
+			m.busy = "Refreshing quota"
+			return m, tea.Batch(m.clock(), m.refresh(false))
+		}
+		return m, m.clock()
+	case setupResult:
+		previous, _ := m.account()
+		m.svc = profiles.Service{Store: msg.store, Client: msg.client, Timeout: m.options.Timeout, TTL: m.options.TTL, Workers: m.options.Workers}
+		m.storageErr, m.dependencyErr, m.providerVersion = msg.storageErr, msg.dependencyErr, msg.version
+		if msg.preferences.Interval > 0 {
+			m.preferences = msg.preferences
+		}
+		if msg.configErr != nil {
+			m.notice = "Using default preferences. Open Settings to save them."
+		}
+		m.rows = make([]profiles.Result, 0, len(msg.names))
+		for _, name := range msg.names {
+			m.rows = append(m.rows, profiles.Result{Name: name})
+		}
+		m.selectName(previous.Name)
+		m.busy = ""
+		if m.ready() && len(m.rows) > 0 {
+			m.busy = "Loading quota"
+			return m, m.refresh(false)
+		}
+	case installResult:
+		m.busy = ""
+		if msg.err != nil {
+			m.issue = "Installation failed. Check your internet connection and try again."
+		} else {
+			m.panel, m.busy, m.notice = accounts, "Checking setup", "Antigravity installed."
+			return m, m.setup()
+		}
+	case loaded:
+		m.busy = ""
+		m.nextRefresh = msg.at.Add(m.preferences.Interval)
+		if msg.err != nil {
+			m.issue = "Quota could not be loaded. Press R to try again."
+		} else {
+			previous, _ := m.account()
+			m.rows = msg.results
+			m.selectName(previous.Name)
+		}
+	case accountChange:
+		return m.changed(msg)
+	case signInResult:
+		m.busy, m.panel = "Refreshing quota", accounts
+		if msg.err != nil {
+			m.issue = signInMessage(msg.err)
+		} else {
+			m.notice = "Signed in to " + msg.name + "."
+		}
+		return m, m.refresh(false)
+	case preferencesSaved:
+		m.busy = ""
+		if msg.err != nil {
+			m.issue = "Preferences could not be saved. Try again or press Esc to go back."
+		} else {
+			m.preferences, m.panel, m.notice = m.draft, accounts, "Preferences saved."
+			m.nextRefresh = m.now.Add(m.preferences.Interval)
+		}
+	default:
+		return m.updateInput(msg)
+	}
+	return m, nil
+}
+
+func (m manager) changed(msg accountChange) (manager, tea.Cmd) {
+	m.busy = ""
+	if msg.err != nil {
+		switch {
+		case strings.Contains(msg.err.Error(), "already exists"):
+			m.issue = "That name is already in use. Choose another."
+		case strings.Contains(msg.err.Error(), "profile names"):
+			m.issue = "Start with a letter or number and use up to 32 characters."
+		default:
+			m.issue = "The profile could not be changed. Try again or press Esc to go back."
+		}
+		return m, nil
+	}
+	m.panel, m.quotaOffset = accounts, 0
+	m.rows = slices.Clone(m.rows)
+	switch msg.form {
+	case addForm:
+		m.rows = append(m.rows, profiles.Result{Name: msg.name, Status: profiles.Unavailable, NeedsLogin: true})
+		m.sortProfiles()
+		m.search.SetValue("")
+		m.selectName(msg.name)
+		m.panel, m.target = signInPrompt, msg.name
+		return m, nil
+	case renameForm:
+		m.rows[m.selected].Name = msg.name
+		m.search.SetValue("")
+		m.sortProfiles()
+		m.selectName(msg.name)
+		m.notice = "Account renamed."
+	case removePrompt:
+		m.rows = slices.Delete(m.rows, m.selected, m.selected+1)
+		m.selectName("")
+		m.notice = "Account removed."
+	}
+	m.busy = "Refreshing quota"
+	return m, m.refresh(false)
+}
+
+func (m *manager) sortProfiles() {
+	slices.SortFunc(m.rows, func(a, b profiles.Result) int { return strings.Compare(a.Name, b.Name) })
+}
+
+func signInMessage(err error) string {
+	switch {
+	case errors.Is(err, agy.ErrAuthentication):
+		return "Google sign-in was not completed. Press L to try again."
+	case errors.Is(err, agy.ErrNetwork), errors.Is(err, context.DeadlineExceeded):
+		return "Sign-in timed out. Check your connection, then press L to try again."
+	case errors.Is(err, agy.ErrIsolation):
+		return "The session could not be verified. Press L to try again."
+	case strings.Contains(err.Error(), "account differs"):
+		return "That Google account does not match this profile. Press L to use its original account."
+	default:
+		return "Could not complete sign-in. Press L to open Antigravity again."
+	}
+}

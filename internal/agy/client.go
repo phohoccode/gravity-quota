@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 	"unicode"
@@ -52,23 +53,67 @@ type Bucket struct {
 }
 
 func Open(binary string) (Client, error) {
-	if binary == "" {
-		path, err := exec.LookPath("agy")
-		if err == nil {
+	if binary != "" && !filepath.IsAbs(binary) {
+		return Client{}, errors.New("supply an absolute path with --agy")
+	}
+	for _, candidate := range candidates(binary) {
+		if path, err := exec.LookPath(candidate); err == nil {
 			return Client{path: path}, nil
 		}
-		if local := os.Getenv("LOCALAPPDATA"); filepath.IsAbs(local) {
-			binary = filepath.Join(local, "agy", "bin", "agy.exe")
+	}
+	if binary != "" {
+		return Client{}, fmt.Errorf("agy executable not found at %s", binary)
+	}
+	return Client{}, ErrNotInstalled
+}
+
+var ErrNotInstalled = errors.New("Antigravity CLI was not found; open gq to install it or supply its path with --agy")
+
+func candidates(binary string) []string {
+	if binary != "" {
+		return []string{binary}
+	}
+	paths := []string{"agy"}
+	if standard := officialPath(); standard != "" {
+		paths = append(paths, standard)
+	}
+	return paths
+}
+
+func officialPath() string {
+	if local := os.Getenv("LOCALAPPDATA"); runtime.GOOS == "windows" && filepath.IsAbs(local) {
+		return filepath.Join(local, "agy", "bin", "agy.exe")
+	}
+	return ""
+}
+
+// Ready finds a compatible installation even when an older copy appears on PATH.
+func Ready(ctx context.Context, binary string) (Client, string, error) {
+	if binary != "" {
+		client, err := Open(binary)
+		if err != nil {
+			return Client{}, "", err
 		}
+		version, err := client.Version(ctx)
+		return client, version, err
 	}
-	if !filepath.IsAbs(binary) {
-		return Client{}, errors.New("agy not found; install the official CLI or supply its absolute path with --agy")
+	var versionErr error
+	for _, candidate := range candidates("") {
+		path, err := exec.LookPath(candidate)
+		if err != nil {
+			continue
+		}
+		client := Client{path: path}
+		version, err := client.Version(ctx)
+		if err == nil {
+			return client, version, nil
+		}
+		versionErr = err
 	}
-	path, err := exec.LookPath(binary)
-	if err != nil {
-		return Client{}, fmt.Errorf("locate agy: %w", err)
+	if versionErr == nil {
+		versionErr = ErrNotInstalled
 	}
-	return Client{path: path}, nil
+	return Client{}, "", versionErr
 }
 
 func (c Client) Version(ctx context.Context) (string, error) {

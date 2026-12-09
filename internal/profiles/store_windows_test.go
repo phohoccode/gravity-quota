@@ -66,6 +66,33 @@ func TestPrivateStoreAndCrossProcessLock(t *testing.T) {
 	}
 }
 
+func TestRenamePreservesSessionAndRejectsExistingName(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+	svc := Service{Store: store, Client: &testClient{identity: "mock-account"}, Timeout: time.Second, TTL: time.Minute, Workers: 1}
+	addTestSession(t, svc, "alpha")
+	if err := store.Add(ctx, "taken"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Rename(ctx, "alpha", "taken"); err == nil {
+		t.Fatal("rename replaced an existing profile")
+	}
+	before, err := svc.Query(ctx, []string{"alpha"}, true)
+	if err != nil || len(before) != 1 || before[0].Status != Live {
+		t.Fatalf("could not populate the original cache: %v, %v", before, err)
+	}
+	if err := store.Rename(ctx, "alpha", "personal"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(store.Root, "p-alpha")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("original profile path remains: %v", err)
+	}
+	after, err := svc.Query(ctx, []string{"personal"}, false)
+	if err != nil || len(after) != 1 || after[0].Status != Cached || after[0].NeedsLogin {
+		t.Fatalf("renamed profile lost its verified session or cache: %v, %v", after, err)
+	}
+}
+
 func TestSessionRejectsHardLinksAndOpenACL(t *testing.T) {
 	ctx := context.Background()
 	store := newTestStore(t)

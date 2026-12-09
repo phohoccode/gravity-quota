@@ -133,20 +133,6 @@ func (c Client) Version(ctx context.Context) (string, error) {
 	return string(version[1]), nil
 }
 
-func (c Client) Login(ctx context.Context, home string) error {
-	if err := c.verifyStorage(ctx, home); err != nil {
-		return err
-	}
-	_, trace, err := c.execute(ctx, home, login)
-	if err != nil {
-		return err
-	}
-	if !trace.fileMode || trace.conflict {
-		return ErrIsolation
-	}
-	return nil
-}
-
 func (c Client) verifyStorage(ctx context.Context, home string) error {
 	check, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -234,7 +220,6 @@ type operation uint8
 
 const (
 	usage operation = iota
-	login
 	verifyStorage
 )
 
@@ -271,31 +256,19 @@ func (c Client) execute(ctx context.Context, home string, op operation) ([]byte,
 			}
 		}()
 	}
-	args := []string{"--log-file", pipe}
-	interactive := op == login
-	if !interactive {
-		args = append(args, "-p", "/usage", "--output-format", "json")
-	}
+	args := []string{"--log-file", pipe, "-p", "/usage", "--output-format", "json"}
 	cmd := exec.CommandContext(commandCtx, c.path, args...)
 	cmd.Dir = home
 	cmd.Env = profileEnv(cmd.Environ(), home)
-	if !interactive {
-		cmd.Env = append(cmd.Env, "AGY_CLI_NONINTERACTIVE_HEADLESS=1")
-	}
+	cmd.Env = append(cmd.Env, "AGY_CLI_NONINTERACTIVE_HEADLESS=1")
 	cmd.WaitDelay = 2 * time.Second
 	var out, stderr cappedBuffer
-	if interactive {
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	} else {
-		cmd.Stdout, cmd.Stderr = &out, &stderr
-	}
-	var runErr error
-	if interactive {
-		runErr = cmd.Run()
-	} else {
-		runErr = runCommand(cmd)
-	}
+	cmd.Stdout, cmd.Stderr = &out, &stderr
+	runErr := runCommand(cmd)
 	if op == verifyStorage {
+		if ctx.Err() != nil {
+			return nil, traceResult{}, ctx.Err()
+		}
 		select {
 		case <-ready:
 			return nil, traceResult{fileMode: true}, nil
@@ -305,6 +278,7 @@ func (c Client) execute(ctx context.Context, home string, op operation) ([]byte,
 				return nil, trace, nil
 			}
 		case <-ctx.Done():
+			return nil, traceResult{}, ctx.Err()
 		case <-time.After(time.Second):
 		}
 		return nil, traceResult{}, ErrIsolation
@@ -315,24 +289,26 @@ func (c Client) execute(ctx context.Context, home string, op operation) ([]byte,
 	if out.truncated {
 		return nil, traceResult{}, ErrSchema
 	}
-	if interactive && runErr != nil {
-		return nil, traceResult{}, errors.New("agy login exited unsuccessfully")
-	}
 	select {
 	case trace := <-result:
 		result = nil
-		if !interactive && (runErr != nil || failedUsageEnvelope(out.Bytes())) {
+		if runErr != nil || failedUsageEnvelope(out.Bytes()) {
 			return nil, trace, quotaFailure(out.String()+"\n"+stderr.String(), trace.auth)
 		}
-		if runErr == nil {
-			return out.Bytes(), trace, nil
-		}
-		return nil, trace, errors.New("agy could not complete the request")
+		return out.Bytes(), trace, nil
 	case <-ctx.Done():
 		return nil, traceResult{}, ctx.Err()
 	case <-time.After(time.Second):
 		return nil, traceResult{}, ErrIsolation
 	}
+}
+
+func runCommand(cmd *exec.Cmd) error {
+	wait, err := startCommand(cmd)
+	if err != nil {
+		return err
+	}
+	return wait()
 }
 
 func quotaFailure(diagnostic string, authTrace bool) error {

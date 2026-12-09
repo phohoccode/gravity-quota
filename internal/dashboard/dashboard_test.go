@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +20,41 @@ import (
 	"gravityquota/internal/agy"
 	"gravityquota/internal/profiles"
 )
+
+func TestSignInReturnsToLiveDashboard(t *testing.T) {
+	m := testManager()
+	m.ctx = context.Background()
+	m.panel, m.target = signInPrompt, "profile-2"
+	m.search.SetValue("profile-1")
+	m, _ = m.startSignIn()
+	m, _ = m.update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	if m.auth.phase != authenticating || !strings.Contains(m.View(), "Sign in to profile-2") {
+		t.Fatal("authentication did not retain the profile and handle a terminal resize")
+	}
+	m, _ = m.update(signInEvent{phase: verifying})
+	if m.busy != "Verifying Google account" {
+		t.Fatal("identity verification was not shown")
+	}
+	m, _ = m.update(signInEvent{phase: refreshing})
+	row := profiles.Result{Name: m.target, Status: profiles.Live, Snapshot: &agy.Snapshot{FetchedAt: m.now}}
+	m, _ = m.update(signInEvent{phase: authSuccess, result: row})
+	selected, _ := m.account()
+	if m.panel != accounts || m.busy != "" || selected.Name != row.Name || selected.Status != profiles.Live ||
+		m.search.Value() != "" || !strings.Contains(m.notice, "Signed in") {
+		t.Fatalf("sign-in did not return to the selected live account: %+v", selected)
+	}
+	m.panel, m.target = signInPrompt, selected.Name
+	m, _ = m.startSignIn()
+	m, _ = m.key(tea.KeyMsg{Type: tea.KeyCtrlC})
+	if !errors.Is(m.auth.ctx.Err(), context.Canceled) {
+		t.Fatal("Ctrl+C did not cancel authentication")
+	}
+	m, _ = m.update(signInEvent{phase: authCancelled, err: context.Canceled})
+	selected, _ = m.account()
+	if m.panel != accounts || m.auth.cancel != nil || selected.Status != profiles.Live || !strings.Contains(m.issue, "cancelled") {
+		t.Fatal("cancelled sign-in did not restore the previous dashboard")
+	}
+}
 
 func testManager() manager {
 	m := newManager(ManagementOptions{Version: "0.2.0"})

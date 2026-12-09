@@ -20,13 +20,17 @@ import (
 var version = "0.2.0"
 
 func main() {
+	explorerLaunch, err := prepareLaunch()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	if err := rootCommand().ExecuteContext(ctx); err != nil {
-		if errors.Is(err, context.Canceled) {
-			return
-		}
+	if err == nil {
+		err = rootCommand().ExecuteContext(ctx)
+	}
+	stop()
+	if err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Fprintln(os.Stderr, err)
+		if explorerLaunch {
+			waitForClose()
+		}
 		os.Exit(1)
 	}
 }
@@ -189,17 +193,21 @@ func (c *settings) login() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintln(cmd.ErrOrStderr(), "Choose Google OAuth and finish in your browser. If Google gives you a code, paste it into the Antigravity prompt. Once signed in, press Ctrl+D at the empty prompt to return to GravityQuota.")
+			fmt.Fprintln(cmd.ErrOrStderr(), "Complete Google sign-in in your browser. Press Ctrl+C to cancel.")
 			ctx, cancel := context.WithTimeout(cmd.Context(), loginTimeout)
 			defer cancel()
-			if err := svc.Login(ctx, args[0]); err != nil {
+			result, err := svc.SignIn(ctx, args[0], nil)
+			if err != nil {
 				return err
+			}
+			if result.Error != "" {
+				fmt.Fprintln(cmd.ErrOrStderr(), "Signed in. Could not refresh quota.")
 			}
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), "Verified isolated session for "+args[0]+".")
 			return err
 		},
 	}
-	cmd.Flags().DurationVar(&loginTimeout, "login-timeout", 10*time.Minute, "Maximum duration for interactive Google sign-in")
+	cmd.Flags().DurationVar(&loginTimeout, "login-timeout", 10*time.Minute, "Maximum duration for Google sign-in")
 	return cmd
 }
 

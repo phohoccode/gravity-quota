@@ -4,13 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
 	"gravityquota/internal/agy"
 )
 
-var errAccountChanged = errors.New("account differs from the identity bound to this profile; sign in with the original account")
+var ErrAccountChanged = errors.New("account differs from the identity bound to this profile; sign in with the original account")
 
 const (
 	Live        = "live"
@@ -20,7 +22,7 @@ const (
 )
 
 type quotaClient interface {
-	Login(context.Context, string) error
+	Login(context.Context, string) (string, error)
 	Usage(context.Context, string) (agy.Snapshot, string, error)
 }
 
@@ -42,7 +44,27 @@ type Result struct {
 }
 
 func (s Service) Login(ctx context.Context, name string) error {
-	return s.With(ctx, name, func(p Profile) (err error) {
+	_, err := s.SignIn(ctx, name, nil)
+	return err
+}
+
+type SignInPhase uint8
+
+const (
+	VerifyingIdentity SignInPhase = iota
+	RefreshingQuota
+)
+
+// SignIn verifies an isolated new session before publishing it. A query failure
+// after identity verification is reported on the result for the signed-in account.
+func (s Service) SignIn(ctx context.Context, name string, progress func(SignInPhase)) (Result, error) {
+	report := func(phase SignInPhase) {
+		if progress != nil {
+			progress(phase)
+		}
+	}
+	var result Result
+	err := s.With(ctx, name, func(p Profile) (err error) {
 		state, err := p.Load()
 		if err != nil {
 			return err
@@ -51,57 +73,113 @@ func (s Service) Login(ctx context.Context, name string) error {
 		if err != nil {
 			return err
 		}
-		if stamp == "" && state.Binding == "" {
-			return s.signIn(ctx, p, &state)
-		}
-		// agy manages the new session in a separate home until the account is verified.
 		stage, err := p.stage("login")
 		if err != nil {
 			return err
 		}
-		defer func() { err = errors.Join(err, stage.cleanup()) }()
-		if err := s.signIn(ctx, stage, &state); err != nil {
+		backup := filepath.Join(stage.Path, "previous-session")
+		defer func() {
+			if _, backupErr := os.Lstat(backup); errors.Is(backupErr, os.ErrNotExist) || err == nil {
+				_ = stage.cleanup()
+			}
+		}()
+		identity, err := s.Client.Login(ctx, stage.Path)
+		if err != nil {
 			return err
 		}
+		report(VerifyingIdentity)
+		if identity != "" && state.Binding != "" && state.Binding != identity {
+			return ErrAccountChanged
+		}
+		if identity != "" {
+			report(RefreshingQuota)
+		}
+		query, cancel := context.WithTimeout(ctx, s.Timeout)
+		snapshot, usageIdentity, quotaErr := s.Client.Usage(query, stage.Path)
+		cancel()
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if usageIdentity != "" {
+			if (identity != "" && identity != usageIdentity) || (state.Binding != "" && state.Binding != usageIdentity) {
+				return ErrAccountChanged
+			}
+			if identity == "" {
+				identity = usageIdentity
+				report(RefreshingQuota)
+			}
+		}
+		if errors.Is(quotaErr, agy.ErrAuthentication) {
+			return quotaErr
+		}
+		if identity == "" || errors.Is(quotaErr, agy.ErrIsolation) {
+			return agy.ErrIsolation
+		}
+		newStamp, err := stage.CheckSession()
+		if err != nil {
+			return err
+		}
+		if newStamp == "" {
+			return agy.ErrIsolation
 		}
 		if current, err := p.CheckSession(); err != nil || current != stamp {
 			return errors.Join(errors.New("session changed during sign-in; retry"), err)
 		}
-		if err := p.ensureSessionDir(); err != nil {
+		result = Result{Name: name, Status: Live, Snapshot: &snapshot}
+		if quotaErr != nil {
+			result = Result{Name: name, Status: Unavailable, Error: quotaErr.Error()}
+			if state.Binding == identity && state.SessionStamp == stamp && stamp != "" && !state.NeedsLogin && state.Snapshot != nil {
+				result.Status, result.Snapshot = Stale, state.Snapshot
+			}
+		}
+		state = State{
+			Binding: identity, SessionStamp: newStamp, Snapshot: result.Snapshot, LastError: result.Error,
+			ImportedFrom: state.ImportedFrom, MigrationID: state.MigrationID,
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := movePrivatePath(stage.sessionPath(), p.sessionPath(), true); err != nil {
-			return err
-		}
-		state.SessionStamp, err = p.CheckSession()
-		if err != nil {
-			return err
-		}
-		return p.Save(state)
+		return commitSignIn(p, stage, stamp, backup, state)
 	})
+	return result, err
 }
 
-func (s Service) signIn(ctx context.Context, p Profile, state *State) error {
-	if err := s.Client.Login(ctx, p.Path); err != nil {
+func commitSignIn(profile, stage Profile, previousStamp, backup string, state State) (err error) {
+	if err := profile.ensureSessionDir(); err != nil {
 		return err
 	}
-	query, cancel := context.WithTimeout(ctx, s.Timeout)
-	defer cancel()
-	_, err := s.fetch(query, p, state, true)
+	if err := stage.Save(state); err != nil {
+		return err
+	}
+	if previousStamp != "" {
+		if err := movePrivatePath(profile.sessionPath(), backup, false); err != nil {
+			return err
+		}
+		defer func() {
+			if err != nil {
+				err = errors.Join(err, movePrivatePath(backup, profile.sessionPath(), true))
+			}
+		}()
+	}
+	if err := movePrivatePath(stage.sessionPath(), profile.sessionPath(), false); err != nil {
+		return err
+	}
+	err = movePrivatePath(filepath.Join(stage.Path, "gq-state.json"), filepath.Join(profile.Path, "gq-state.json"), true)
+	if err != nil && previousStamp == "" {
+		err = errors.Join(err, os.Remove(profile.sessionPath()))
+	}
 	return err
 }
 
-func (s Service) fetch(ctx context.Context, p Profile, state *State, bind bool) (Result, error) {
+func (s Service) fetch(ctx context.Context, p Profile, state *State) (Result, error) {
 	snapshot, identity, err := s.Client.Usage(ctx, p.Path)
 	if identity != "" && state.Binding != "" && state.Binding != identity {
-		return Result{}, errAccountChanged
+		return Result{}, ErrAccountChanged
 	}
 	if err != nil {
 		return Result{}, err
 	}
-	if !bind && state.Binding == "" {
+	if state.Binding == "" {
 		return Result{}, agy.ErrAuthentication
 	}
 	if identity == "" {
@@ -143,8 +221,8 @@ func (s Service) lookup(parent context.Context, name string, force bool) Result 
 		}
 		if state.NeedsLogin && stamp == state.SessionStamp {
 			result.NeedsLogin = true
-			if state.LastError == errAccountChanged.Error() {
-				return errAccountChanged
+			if state.LastError == ErrAccountChanged.Error() {
+				return ErrAccountChanged
 			}
 			return agy.ErrAuthentication
 		}
@@ -158,7 +236,7 @@ func (s Service) lookup(parent context.Context, name string, force bool) Result 
 			result = retryResult(name, state, trusted)
 			return nil
 		}
-		live, err := s.fetch(ctx, p, &state, false)
+		live, err := s.fetch(ctx, p, &state)
 		if err == nil {
 			result = live
 			return nil
@@ -167,7 +245,7 @@ func (s Service) lookup(parent context.Context, name string, force bool) Result 
 			return err
 		}
 		stampAfter, stampErr := p.CheckSession()
-		if errors.Is(err, agy.ErrAuthentication) || errors.Is(err, errAccountChanged) {
+		if errors.Is(err, agy.ErrAuthentication) || errors.Is(err, ErrAccountChanged) {
 			result.NeedsLogin = true
 			return errors.Join(err, stampErr, p.Save(State{
 				Binding: state.Binding, SessionStamp: stampAfter, LastError: err.Error(), NeedsLogin: true, ImportedFrom: state.ImportedFrom,

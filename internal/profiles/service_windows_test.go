@@ -20,13 +20,13 @@ type testClient struct {
 	calls    int
 }
 
-func (*testClient) Login(_ context.Context, home string) error {
+func (c *testClient) Login(_ context.Context, home string) (string, error) {
 	dir := filepath.Join(home, ".gemini", "antigravity-cli")
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
+		return "", err
 	}
 	// Metadata-only fixture for the profile store. It contains no credentials.
-	return os.WriteFile(filepath.Join(dir, "antigravity-oauth-token"), []byte("test fixture"), 0600)
+	return c.identity, os.WriteFile(filepath.Join(dir, "antigravity-oauth-token"), []byte("test fixture"), 0600)
 }
 
 func (c *testClient) Usage(context.Context, string) (agy.Snapshot, string, error) {
@@ -79,7 +79,7 @@ func TestCacheBackoffAndAccountBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := get(true); got.Status != Unavailable || got.Snapshot != nil || !got.NeedsLogin || got.Error != errAccountChanged.Error() {
+	if got := get(true); got.Status != Unavailable || got.Snapshot != nil || !got.NeedsLogin || got.Error != ErrAccountChanged.Error() {
 		t.Fatalf("wrong-account response was not suppressed: %+v", got)
 	}
 }
@@ -156,11 +156,39 @@ func TestRejectedSignInKeepsActiveProfile(t *testing.T) {
 	svc := Service{Store: newTestStore(t), Client: client, Timeout: time.Second, TTL: time.Minute}
 	addTestSession(t, svc, "alpha")
 	client.identity = "other-account"
-	if err := svc.Login(context.Background(), "alpha"); !errors.Is(err, errAccountChanged) {
+	if err := svc.Login(context.Background(), "alpha"); !errors.Is(err, ErrAccountChanged) {
 		t.Fatalf("wrong-account sign-in returned %v", err)
 	}
 	if got := svc.lookup(context.Background(), "alpha", false); got.Status != Cached || got.NeedsLogin {
 		t.Fatalf("wrong-account sign-in disturbed the active session: %+v", got)
+	}
+}
+
+func TestVerifiedSignInKeepsAccountWhenQuotaFails(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "managed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &testClient{identity: "test-account-a", failure: agy.ErrNetwork}
+	svc := Service{Store: store, Client: client, Timeout: time.Second, TTL: time.Minute, Workers: 1}
+	ctx := context.Background()
+	if err := svc.Add(ctx, "alpha"); err != nil {
+		t.Fatal(err)
+	}
+	row, err := svc.SignIn(ctx, "alpha", nil)
+	if err != nil || row.NeedsLogin || row.Status != Unavailable || row.Error != agy.ErrNetwork.Error() {
+		t.Fatalf("verified sign-in with failed quota = %+v, %v", row, err)
+	}
+	client.failure = nil
+	live := svc.lookup(ctx, "alpha", true)
+	if live.Status != Live || live.Snapshot == nil {
+		t.Fatalf("signed-in account could not fetch quota after recovery: %+v", live)
+	}
+	client.failure = agy.ErrRateLimited
+	row, err = svc.SignIn(ctx, "alpha", nil)
+	if err != nil || row.NeedsLogin || row.Status != Stale || row.Snapshot == nil ||
+		!row.Snapshot.FetchedAt.Equal(live.Snapshot.FetchedAt) {
+		t.Fatalf("re-authentication lost the last verified quota: %+v, %v", row, err)
 	}
 }
 
@@ -258,7 +286,7 @@ func BenchmarkCachedQuery16Profiles(b *testing.B) {
 
 type mockUsage func(context.Context, string) (agy.Snapshot, string, error)
 
-func (f mockUsage) Login(ctx context.Context, path string) error {
+func (f mockUsage) Login(ctx context.Context, path string) (string, error) {
 	return (&testClient{}).Login(ctx, path)
 }
 
@@ -267,6 +295,12 @@ func (f mockUsage) Usage(ctx context.Context, path string) (agy.Snapshot, string
 }
 
 func mockIdentity(path string) string {
-	name := strings.TrimPrefix(strings.TrimPrefix(filepath.Base(path), ".migrate-"), "p-")
+	name := filepath.Base(path)
+	for _, prefix := range []string{".login-", ".migrate-", "p-"} {
+		if profile, ok := strings.CutPrefix(name, prefix); ok {
+			name = profile
+			break
+		}
+	}
 	return "mock-account-" + name
 }

@@ -127,7 +127,7 @@ func (s Service) verifyImport(ctx context.Context, source, stage Profile, stamp 
 	}
 	query, cancel := context.WithTimeout(ctx, s.Timeout)
 	defer cancel()
-	if _, err := s.fetch(query, stage, state, false); err != nil {
+	if _, err := s.fetch(query, stage, state); err != nil {
 		return fmt.Errorf("verify copied session: %w", err)
 	}
 	return nil

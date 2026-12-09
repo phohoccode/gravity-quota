@@ -117,6 +117,9 @@ func (m manager) bindings() []binding {
 		y.disabled, back.disabled = m.busy != "", m.busy != ""
 		return []binding{y, hint("Left/Right", "Choose"), back, quit}
 	case signInPrompt:
+		if m.auth.cancel != nil {
+			return []binding{special(tea.KeyEsc, "Esc", "Cancel sign-in")}
+		}
 		return []binding{enter("Continue with Google"), back, quit}
 	case removePrompt:
 		y := enter("Confirm")

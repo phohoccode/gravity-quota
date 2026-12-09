@@ -27,6 +27,8 @@ type ManagementOptions struct {
 	Workers               int
 }
 
+const dashboardTitle = "GravityQuota"
+
 func Manage(ctx context.Context, options ManagementOptions) error {
 	m := newManager(options)
 	m.busy = "Checking setup"
@@ -104,6 +106,7 @@ type manager struct {
 	preferences, draft           profiles.DashboardSettings
 	settingIndex                 int
 	confirmation                 *huh.Confirm
+	auth                         authentication
 	overviewOffset               int
 	now, nextRefresh, nextManual time.Time
 	width, height                int
@@ -157,17 +160,13 @@ type accountChange struct {
 	name string
 	err  error
 }
-type signInResult struct {
-	name string
-	err  error
-}
 
 func (m manager) Init() tea.Cmd {
 	load := m.setup()
 	if m.watchOnly {
 		load = m.refresh(false)
 	}
-	return tea.Batch(load, m.clock(), m.spinner.Tick, tea.SetWindowTitle("GravityQuota"))
+	return tea.Batch(load, m.clock(), m.spinner.Tick, tea.SetWindowTitle(dashboardTitle))
 }
 
 func (m manager) job(limit time.Duration, work func(context.Context) tea.Msg) tea.Cmd {
@@ -232,23 +231,6 @@ func (m manager) savePreferences() tea.Cmd {
 		return preferencesSaved{err: m.svc.SaveDashboardSettings(ctx, m.draft)}
 	})
 }
-
-func (m manager) signIn(name string) tea.Cmd {
-	session := terminalSignIn{run: func() error {
-		ctx, cancel := context.WithTimeout(m.ctx, 10*time.Minute)
-		defer cancel()
-		return m.svc.Login(ctx, name)
-	}}
-	return tea.Exec(&session, func(err error) tea.Msg { return signInResult{name: name, err: err} })
-}
-
-// Bubble Tea releases the terminal while the official runtime uses its console handles.
-type terminalSignIn struct{ run func() error }
-
-func (s *terminalSignIn) Run() error        { return s.run() }
-func (*terminalSignIn) SetStdin(io.Reader)  {}
-func (*terminalSignIn) SetStdout(io.Writer) {}
-func (*terminalSignIn) SetStderr(io.Writer) {}
 
 func (m manager) ready() bool { return m.providerVersion != "" }
 
@@ -352,14 +334,8 @@ func (m manager) update(msg tea.Msg) (manager, tea.Cmd) {
 		}
 	case accountChange:
 		return m.changed(msg)
-	case signInResult:
-		m.busy, m.panel = "Refreshing quota", accounts
-		if msg.err != nil {
-			m.issue = signInMessage(msg.err)
-		} else {
-			m.notice = "Signed in to " + msg.name + "."
-		}
-		return m, m.refresh(false)
+	case signInEvent:
+		return m.updateSignIn(msg)
 	case preferencesSaved:
 		m.busy = ""
 		if msg.err != nil {
@@ -414,19 +390,4 @@ func (m manager) changed(msg accountChange) (manager, tea.Cmd) {
 
 func (m *manager) sortProfiles() {
 	slices.SortFunc(m.rows, func(a, b profiles.Result) int { return strings.Compare(a.Name, b.Name) })
-}
-
-func signInMessage(err error) string {
-	switch {
-	case errors.Is(err, agy.ErrAuthentication):
-		return "Google sign-in was not completed. Press L to try again."
-	case errors.Is(err, agy.ErrNetwork), errors.Is(err, context.DeadlineExceeded):
-		return "Sign-in timed out. Check your connection, then press L to try again."
-	case errors.Is(err, agy.ErrIsolation):
-		return "The session could not be verified. Press L to try again."
-	case strings.Contains(err.Error(), "account differs"):
-		return "That Google account does not match this profile. Press L to use its original account."
-	default:
-		return "Could not complete sign-in. Press L to open Antigravity again."
-	}
 }

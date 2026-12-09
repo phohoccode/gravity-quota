@@ -15,6 +15,13 @@ import (
 
 func (m manager) key(key tea.KeyMsg) (manager, tea.Cmd) {
 	name := key.String()
+	if m.auth.cancel != nil {
+		if name == "esc" || name == "ctrl+c" {
+			m.auth.cancel()
+			m.busy = "Cancelling sign-in"
+		}
+		return m, nil
+	}
 	if name == "ctrl+c" {
 		return m, tea.Quit
 	}
@@ -161,8 +168,7 @@ func (m manager) dialogKey(key string) (manager, tea.Cmd) {
 		}
 	case signInPrompt:
 		if key == "enter" {
-			m.busy, m.issue = "Opening Google sign-in", ""
-			return m, m.signIn(m.target)
+			return m.startSignIn()
 		}
 	case removePrompt:
 		if key == "y" {

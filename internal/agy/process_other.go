@@ -4,4 +4,9 @@ package agy
 
 import "os/exec"
 
-func runCommand(cmd *exec.Cmd) error { return cmd.Run() }
+func startCommand(cmd *exec.Cmd) (func() error, error) {
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return cmd.Wait, nil
+}

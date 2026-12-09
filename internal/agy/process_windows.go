@@ -12,21 +12,21 @@ import (
 )
 
 // Start suspended so the command cannot launch children before it joins the job.
-func runCommand(cmd *exec.Cmd) error {
+func startCommand(cmd *exec.Cmd) (func() error, error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
-		return fmt.Errorf("create subprocess job: %w", err)
+		return nil, fmt.Errorf("create subprocess job: %w", err)
 	}
-	defer windows.CloseHandle(job)
 	var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
 	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 	_, err = windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits)))
 	runtime.KeepAlive(&limits)
 	if err != nil {
-		return fmt.Errorf("configure subprocess job: %w", err)
+		windows.CloseHandle(job)
+		return nil, fmt.Errorf("configure subprocess job: %w", err)
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_SUSPENDED}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_SUSPENDED | windows.CREATE_NO_WINDOW}
 	if cancel := cmd.Cancel; cancel != nil {
 		cmd.Cancel = func() error {
 			_ = windows.TerminateJobObject(job, 1)
@@ -34,14 +34,19 @@ func runCommand(cmd *exec.Cmd) error {
 		}
 	}
 	if err := cmd.Start(); err != nil {
-		return err
+		windows.CloseHandle(job)
+		return nil, err
 	}
 	if err := resumeInJob(job, uint32(cmd.Process.Pid)); err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		return fmt.Errorf("start subprocess in job: %w", err)
+		windows.CloseHandle(job)
+		return nil, fmt.Errorf("start subprocess in job: %w", err)
 	}
-	return cmd.Wait()
+	return func() error {
+		defer windows.CloseHandle(job)
+		return cmd.Wait()
+	}, nil
 }
 
 func resumeInJob(job windows.Handle, pid uint32) error {

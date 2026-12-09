@@ -86,3 +86,23 @@ Khung đơn sắc được tái hiện trong Windows Terminal khi phiên thử n
 - Kiểm chứng bảng tổng quan, tìm kiếm, thao tác chuột, cấu hình và các trạng thái tải, trống, lỗi, thiếu Antigravity. Trên thư mục kiểm thử riêng, xác nhận tạo, đổi tên, xóa profile và lưu tùy chọn đơn sắc. Luồng đăng nhập mở menu Google OAuth thật của Antigravity.
 - `dist\gq.exe refresh --json` trả trạng thái `live` và hai nhóm quota cho mỗi profile hiện có. Dữ liệu dùng để thao tác TUI trong cửa sổ kiểm thử nằm trong thư mục riêng.
 - `go vet ./...` và `go test -race -count=1 ./...` đạt. Benchmark 32 profile tại 120 × 40 đạt khoảng 0,72 ms mỗi khung và 153 kB cấp phát mỗi lượt trên Intel Core i5-11400H. Countdown chạy cục bộ mỗi giây và chu kỳ truy vấn mặc định là 60 giây.
+
+## Vòng đời Google OAuth trong dashboard
+
+Ngày 2026-12-09, kiểm tra `gq 0.2.0` trên Windows amd64 với `agy 1.5.27`, Go 1.27.5 và Bubble Tea v1.3.10.
+
+- Luồng cũ dùng `tea.Exec` với một wrapper bỏ qua ba stream do Bubble Tea cấp. Wrapper chạy `agy` trần với `os.Stdin`, `os.Stdout` và `os.Stderr`. Runtime mở onboarding và tiếp tục chạy phiên coding agent sau callback Google. GravityQuota đợi `cmd.Run()` kết thúc rồi mới xác minh phiên và trả kết quả cho Bubble Tea. Callback OAuth vì thế không kích hoạt khôi phục dashboard.
+- Bubble Tea v1.3.10 dừng renderer và input reader, rời alternate screen, tắt mouse tracking và trả console mode khi `ReleaseTerminal` chạy. `RestoreTerminal` khởi tạo lại input/raw mode, alternate screen và phát hiện resize sau khi lệnh thoát. Phiên bản này không bật lại mouse tracking trong `RestoreTerminal`. `tea.ExecProcess` dùng cùng cơ chế chờ lệnh thoát. [Mã nguồn Bubble Tea](https://github.com/charmbracelet/bubbletea/tree/v1.3.10)
+- `agy --help`, `agy help acp` và handshake `initialize` trên một home thử nghiệm xác nhận ACP v1 quảng bá `oauth-personal`. `agy acp --login` là luồng terminal dùng mã. Luồng dashboard gửi `authenticate` qua ACP stdio và để Antigravity mở trình duyệt, xử lý callback và lưu phiên. Sau phản hồi thành công, GravityQuota đóng stdin và đợi ACP thoát. Tiến trình ACP chạy trong Windows Job Object và có thể hủy từ dashboard hoặc theo timeout. Cách này giữ nguyên một vòng lặp Bubble Tea và quyền điều khiển console suốt phiên đăng nhập. [Antigravity ACP](https://antigravity.google/docs/ide/extensions/acp/#authentication)
+- Phiên đăng nhập mới được đặt trong home riêng có ACL. GravityQuota xác minh storage và danh tính qua Antigravity, sau đó lưu phiên cùng kết quả quota. Với profile đã liên kết, tài khoản mới phải khớp danh tính cũ. Khi quota lỗi sau bước xác minh, dashboard giữ snapshot cũ nếu còn tin cậy và báo lỗi quota riêng. Trình duyệt đóng mà không gửi kết quả sẽ để phiên chờ cho đến khi người dùng hủy hoặc quá hạn.
+- Windows Terminal tiếp tục chạy dashboard trong tab hiện tại. GravityQuota thử kích hoạt lại cửa sổ console hoặc tab Windows Terminal nhận diện được bằng API foreground chuẩn. Windows có thể giữ trình duyệt ở foreground theo chính sách hệ điều hành. [GetConsoleWindow](https://learn.microsoft.com/en-us/windows/console/getconsolewindow) · [SetForegroundWindow](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow)
+
+| Phép thử | Kết quả |
+| --- | --- |
+| OAuth trực tiếp từ Explorer | Người dùng nhấp đúp `dist\gq.exe`, thêm profile, hoàn tất OAuth thật trên Google và xác nhận dashboard tự trở về, chọn profile vừa đăng nhập và hiện `Live` ngay. |
+| Đăng nhập lại trực tiếp trong cùng dashboard | Người dùng chọn lại tài khoản Google ban đầu và xác nhận dashboard tự trở về, chọn đúng profile và hiện `Live`. |
+| `go test -count=1 ./...` và `go vet ./...` | Đạt trên Windows. Fixture kiểm tra ACP thành công, hủy, timeout, thoát bất thường, phương thức thiếu, sai danh tính, giữ quota cũ sau lỗi truy vấn và trạng thái dashboard sau đăng nhập. |
+| `go test -race -count=1 ./cmd/... ./internal/...` | Đạt trên Windows với LLVM MinGW. |
+| `TestLiveEmptyProfile` với `GQ_TEST_AGY` trỏ tới `agy 1.5.27` | Home mới xác minh được storage riêng và không nhận phiên đăng nhập của host. |
+| `go build -trimpath -ldflags '-s -w' -o dist\gq.exe ./cmd/gq` | Build Windows amd64 với `CGO_ENABLED=0`. `dist\gq.exe version` trả `gq 0.2.0`. |
+| Linux amd64 và macOS amd64 | Kiểm tra biên dịch. |

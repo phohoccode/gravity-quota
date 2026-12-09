@@ -2,6 +2,7 @@ package agy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -42,6 +43,9 @@ func TestMain(m *testing.M) {
 }
 
 func mockAgy(scenario string) int {
+	if len(os.Args) == 4 && os.Args[1] == "acp" && os.Args[2] == "--log-file" {
+		return mockACP(scenario)
+	}
 	if scenario == "cli" && len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "--version":
@@ -101,6 +105,79 @@ func mockAgy(scenario string) int {
 		time.Sleep(time.Minute)
 	}
 	return 1
+}
+
+func mockACP(scenario string) int {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	pipe, err := winio.DialPipeContext(ctx, os.Args[3])
+	if err != nil {
+		return 2
+	}
+	defer pipe.Close()
+	decoder := json.NewDecoder(os.Stdin)
+	var request struct {
+		ID     int    `json:"id"`
+		Method string `json:"method"`
+		Params struct {
+			MethodID string `json:"methodId"`
+		} `json:"params"`
+	}
+	if decoder.Decode(&request) != nil || request.ID != 1 || request.Method != "initialize" {
+		return 2
+	}
+	if scenario == "acp-unsupported" {
+		fmt.Fprintln(os.Stdout, `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"authMethods":[]}}`)
+		return 0
+	}
+	fmt.Fprintln(os.Stdout, `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"authMethods":[{"id":"oauth-personal"}]}}`)
+	if decoder.Decode(&request) != nil || request.ID != 2 || request.Method != "authenticate" || request.Params.MethodID != "oauth-personal" {
+		return 2
+	}
+	switch scenario {
+	case "acp-cancelled":
+		fmt.Fprintln(os.Stdout, `{"jsonrpc":"2.0","id":2,"error":{"code":-32800,"message":"private cancellation detail"}}`)
+		return 0
+	case "acp-hung":
+		time.Sleep(time.Minute)
+		return 1
+	case "acp-exited":
+		return 1
+	}
+	home, err := os.Getwd()
+	if err != nil || os.Getenv("AGY_CLI_FORCE_FILE_TOKEN_STORAGE") != "1" || mockSession(home) != nil {
+		return 2
+	}
+	fmt.Fprintln(pipe, "composite_token_storage.go: Using file-based token storage")
+	fmt.Fprintln(pipe, "server_oauth.go: applyAuthResult: email=mock@example.invalid")
+	fmt.Fprintln(os.Stdout, `{"jsonrpc":"2.0","id":2,"result":{}}`)
+	// Wait for the client to finish the protocol by closing stdin.
+	_ = decoder.Decode(&request)
+	return 0
+}
+
+func TestBrowserSignInUsesACP(t *testing.T) {
+	for _, tt := range []struct {
+		scenario string
+		want     error
+	}{
+		{"cli", nil},
+		{"acp-unsupported", ErrLoginUnsupported},
+		{"acp-cancelled", context.Canceled},
+		{"acp-hung", context.DeadlineExceeded},
+		{"acp-exited", ErrLoginProcess},
+	} {
+		t.Run(tt.scenario, func(t *testing.T) {
+			client, dir := mockRuntime(t)
+			t.Setenv("GQ_MOCK_AGY_SCENARIO", tt.scenario)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			identity, err := client.Login(ctx, dir)
+			if !errors.Is(err, tt.want) || (identity != "") != (tt.want == nil) {
+				t.Fatalf("signed in with verified identity = %t, error = %v, want %v", identity != "", err, tt.want)
+			}
+		})
+	}
 }
 
 func mockQuota() string {

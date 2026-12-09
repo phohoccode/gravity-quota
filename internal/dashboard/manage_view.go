@@ -297,10 +297,15 @@ func (m manager) dialog(t theme) (string, []string) {
 		}
 	case signInPrompt:
 		heading = "Google sign-in"
-		body = []string{t.strong.Render("Sign in to " + m.target), "",
-			t.text.Render("Choose Google OAuth in Antigravity and finish in your browser."),
-			t.muted.Render("If Google gives you a code, paste it into Antigravity."), "",
-			t.text.Render("Press Ctrl+D at Antigravity's empty prompt to return here.")}
+		body = []string{t.strong.Render("Sign in to " + m.target), ""}
+		if m.auth.cancel != nil {
+			body = append(body, t.info.Render(m.spinner.View()+" "+m.busy))
+			if m.auth.phase == authenticating {
+				body = append(body, t.text.Render("Choose your Google account in the browser to continue."))
+			}
+		} else {
+			body = append(body, t.text.Render("Continue to sign in with Google in your browser."))
+		}
 	case removePrompt:
 		heading = "Remove account"
 		body = []string{t.strong.Render("Remove " + m.target + " from GravityQuota?"), "",

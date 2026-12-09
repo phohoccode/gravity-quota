@@ -6,7 +6,7 @@ GravityQuota (`gq`) theo dõi quota và thời điểm reset của nhiều tài 
 
 Cần Windows x64 và ổ NTFS cục bộ. Nhấp đúp vào `gq.exe` hoặc chạy `gq` để mở giao diện quản lý. Nếu máy chưa có Antigravity CLI, chọn **Set up**, dùng phím mũi tên để chọn **Install** rồi nhấn Enter. GravityQuota kiểm tra checksum của bản chính thức từ Google và cài vào thư mục của người dùng Windows. [Hướng dẫn Antigravity CLI của Google](https://antigravity.google/docs/getting-started/?tab=cli)
 
-Chọn **Add first account**, đặt tên rồi chọn Google OAuth khi Antigravity mở. Hoàn tất đăng nhập trong trình duyệt. Nếu Google đưa mã xác thực, dán mã vào cửa sổ Antigravity. Khi đã đăng nhập, nhấn `Ctrl+D` tại ô nhập trống để trở lại GravityQuota và xem quota. [Phím tắt Antigravity](https://antigravity.google/docs/cli/reference/)
+Chọn **Add account**, đặt tên rồi chọn **Continue with Google**. Hoàn tất đăng nhập trong trình duyệt do Antigravity mở. GravityQuota hiển thị tiến độ, tự xác minh tài khoản, lấy quota và chọn profile vừa đăng nhập trên dashboard. Nhấn Esc hoặc Ctrl+C trong GravityQuota để hủy lúc đang chờ. [Đăng nhập trình duyệt qua Antigravity ACP](https://antigravity.google/docs/ide/extensions/acp/#authentication)
 
 Dùng phím mũi tên hoặc chuột để chọn tài khoản, Tab để đổi vùng thao tác, `/` để tìm profile và `O` để mở bảng tổng quan. Dùng `A` để thêm, `L` để đăng nhập lại, `N` để đổi tên, `D` để xóa và `R` để cập nhật quota. Nhấn `?` để xem phím tắt và Esc để quay lại.
 
@@ -32,16 +32,16 @@ gq refresh --json
 gq watch
 ```
 
-Trong `gq login`, dùng cùng quy trình Google OAuth như trên. Sau khi đăng nhập, nhấn `Ctrl+D` tại ô nhập trống để `gq` xác minh phiên.
+Trong `gq login`, hoàn tất Google OAuth trong trình duyệt. Lệnh tự xác minh phiên và cập nhật cache. Nếu đã xác minh được tài khoản nhưng truy vấn quota lỗi, lệnh thông báo riêng về quota.
 
-`gq` xác minh danh tính bằng một truy vấn quota mới trước khi liên kết tài khoản với profile. `agy` quản lý OAuth và tự làm mới access token. Khi phiên đã bị thu hồi hoặc `agy` yêu cầu xác thực lại, chạy `gq login <profile>` với tài khoản ban đầu. Phiên đăng nhập mới được kiểm chứng trước khi thay phiên cũ. Để dùng tài khoản khác, tạo profile tên mới.
+`gq` xác minh danh tính do `agy` báo trước khi liên kết tài khoản với profile. `agy` quản lý OAuth và tự làm mới access token. Khi phiên đã bị thu hồi hoặc `agy` yêu cầu xác thực lại, chạy `gq login <profile>` với tài khoản ban đầu. Phiên đăng nhập mới được kiểm chứng trước khi thay phiên cũ. Để dùng tài khoản khác, tạo profile tên mới.
 
 ## Lệnh
 
 | Lệnh | Hành vi |
 | --- | --- |
 | `add <profile>` | Tạo profile có ACL riêng. Tên dùng 1–32 chữ thường ASCII, chữ số hoặc dấu gạch nối, bắt đầu bằng chữ hoặc số. |
-| `login <profile>` | Mở luồng OAuth trong `agy` và kiểm tra phiên khi thoát. |
+| `login <profile>` | Mở Google OAuth trong trình duyệt, xác minh phiên và lấy quota. |
 | `list` | Liệt kê profile. |
 | `migrate <profile> [profile ...] --from <dir>` | Xác minh rồi nhập một lô profile từ thư mục GravityQuota cũ. |
 | `quota [profile ...]` | Đọc quota, ưu tiên cache mới còn gắn với phiên đã xác minh. |

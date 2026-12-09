@@ -1,16 +1,145 @@
 # GravityQuota
 
-GravityQuota là ứng dụng terminal trên Windows giúp theo dõi quota còn lại và thời điểm đặt lại quota của nhiều tài khoản Google Antigravity.
+GravityQuota (`gq`) là ứng dụng terminal trên Windows để theo dõi quota còn lại và thời điểm reset của nhiều tài khoản Google Antigravity. Dashboard gom hạn mức theo nhóm model và hiển thị trạng thái dữ liệu của từng profile. Antigravity CLI quản lý đăng nhập Google và phiên của từng tài khoản.
 
-## Cách chạy
+![Dashboard GravityQuota hiển thị danh sách tài khoản, thanh quota và giờ reset trong Windows Terminal](docs/assets/dashboard-windows-terminal.png)
 
-Cần Windows x64 và ổ NTFS cục bộ. Nếu đã có `gq.exe`, nhấp đúp để mở.
+*Ảnh chụp GravityQuota trong Windows Terminal ở 120 × 40 với dữ liệu quota minh họa.*
 
-Để chạy từ mã nguồn, cài Go 1.24 trở lên rồi chạy hai lệnh sau trong thư mục dự án.
+## Build và chạy trên Windows
+
+Cần Windows x64 và ổ NTFS cục bộ. Nếu đã có `gq.exe`, nhấp đúp để mở dashboard.
+
+Để build từ mã nguồn, cài Go 1.24 trở lên rồi chạy từ thư mục gốc của dự án trong PowerShell.
+
+```powershell
+.\scripts\build-windows.ps1
+.\dist\gq.exe version
+.\dist\gq.exe
+```
+
+Script tạo `dist\gq.exe` cho `windows/amd64`. Nếu dùng Go portable, truyền đường dẫn đầy đủ bằng `-Go`.
+
+```powershell
+.\scripts\build-windows.ps1 -Go 'C:\Go\bin\go.exe'
+```
+
+Bạn cũng có thể build trực tiếp bằng Go để tạo `gq.exe` trong thư mục hiện tại.
 
 ```powershell
 go build -o gq.exe ./cmd/gq
 .\gq.exe
 ```
 
-Nếu máy chưa có Antigravity CLI, chọn **Set up** rồi **Install**. Chọn **Add account**, đặt tên profile và chọn **Continue with Google**. Sau khi bạn đăng nhập trong trình duyệt, dashboard sẽ tự hiển thị quota.
+### Đăng nhập lần đầu
+
+1. Nếu máy chưa có Antigravity CLI, chọn **Set up**, chọn **Install** rồi nhấn Enter.
+2. Chọn **Add account**, đặt tên profile rồi chọn **Continue with Google**. Hoàn tất đăng nhập trong trình duyệt mà Antigravity mở.
+3. GravityQuota tự xác minh tài khoản, tải quota và chọn profile vừa đăng nhập trên dashboard.
+
+Để dùng dòng lệnh, thêm `--help` sau tên chương trình hoặc lệnh con. Chẳng hạn, với một profile đã đăng nhập, có thể lấy quota dạng JSON hoặc mở màn hình theo dõi.
+
+```powershell
+.\dist\gq.exe quota --json
+.\dist\gq.exe watch
+```
+
+## Cấu trúc dự án
+
+```text
+gravity-quota/
+├── cmd/gq/              Điểm vào của chương trình gq
+├── internal/
+│   ├── agy/             Tích hợp Antigravity CLI
+│   ├── dashboard/       Giao diện terminal và hiển thị quota
+│   └── profiles/        Quản lý profile, phiên và cache
+├── scripts/             Build, cài đặt và kiểm thử trên Windows
+└── docs/                Ghi chép kỹ thuật và ảnh giao diện
+```
+
+### Thư mục gốc và tài liệu
+
+| Tệp | Chức năng |
+| --- | --- |
+| [README.md](README.md) | Giới thiệu ứng dụng, cách build và bản đồ mã nguồn. |
+| [AGENTS.md](AGENTS.md) | Quy ước phát triển, kiểm thử và xử lý dữ liệu xác thực. |
+| [go.mod](go.mod) | Khai báo Go module, phiên bản Go và thư viện phụ thuộc. |
+| [go.sum](go.sum) | Lưu checksum dùng để xác minh các Go module phụ thuộc. |
+| [.gitignore](.gitignore) | Loại thư mục đầu ra `dist/` khỏi Git. |
+| [docs/mvp.md](docs/mvp.md) | Thiết kế lưu phiên riêng, cách dùng bản MVP và kết quả kiểm thử phiên. |
+| [docs/research.md](docs/research.md) | Ghi lại thử nghiệm schema quota, OAuth, cách ly phiên và giao diện Windows Terminal. |
+| [docs/assets/dashboard-windows-terminal.png](docs/assets/dashboard-windows-terminal.png) | Ảnh dashboard dùng trong README. |
+
+### `cmd/gq/` · Điểm vào CLI
+
+| Tệp | Chức năng |
+| --- | --- |
+| [main.go](cmd/gq/main.go) | Khai báo lệnh và cờ bằng Cobra, khởi chạy dashboard và kết nối CLI với các dịch vụ nội bộ. |
+| [launch_windows.go](cmd/gq/launch_windows.go) | Thiết lập console khi mở chương trình từ Windows Explorer. |
+| [launch_other.go](cmd/gq/launch_other.go) | Cung cấp các hàm khởi chạy tương ứng để biên dịch trên hệ điều hành khác. |
+
+### `internal/agy/` · Tích hợp Antigravity CLI
+
+| Tệp | Chức năng |
+| --- | --- |
+| [client.go](internal/agy/client.go) | Tìm và kiểm tra `agy`, gọi truy vấn quota, đọc JSON và đối chiếu dấu vân tay tài khoản từ chẩn đoán của `agy`. |
+| [login.go](internal/agy/login.go) | Gọi đăng nhập Google qua ACP, chờ kết quả và đóng tiến trình đăng nhập. |
+| [probe.go](internal/agy/probe.go) | Kiểm tra schema quota và báo kiểu dữ liệu của các trường quan sát được. |
+| [install_windows.go](internal/agy/install_windows.go) | Tải, kiểm tra checksum và cài Antigravity CLI trên Windows. |
+| [install_other.go](internal/agy/install_other.go) | Báo giới hạn hỗ trợ của tính năng cài Antigravity CLI ngoài Windows. |
+| [process_windows.go](internal/agy/process_windows.go) | Chạy và dọn cây tiến trình `agy` bằng Windows Job Object. |
+| [process_other.go](internal/agy/process_other.go) | Dùng cơ chế tiến trình chuẩn của Go ngoài Windows. |
+| [trace_windows.go](internal/agy/trace_windows.go) | Tạo named pipe riêng để nhận chẩn đoán từ `agy`. |
+| [trace_other.go](internal/agy/trace_other.go) | Báo giới hạn hỗ trợ của kênh chẩn đoán profile ngoài Windows. |
+| [probe_test.go](internal/agy/probe_test.go) | Kiểm tra nhận diện schema và từ chối phản hồi sai dạng. |
+| [runtime_windows_test.go](internal/agy/runtime_windows_test.go) | Dùng `agy` giả lập để kiểm tra ACP, lỗi quota, timeout và dọn tiến trình. |
+| [live_windows_test.go](internal/agy/live_windows_test.go) | Kiểm tra cách ly phiên với `agy` thật khi cấu hình môi trường kiểm thử. |
+
+### `internal/dashboard/` · Giao diện terminal
+
+| Tệp | Chức năng |
+| --- | --- |
+| [manage.go](internal/dashboard/manage.go) | Điều phối vòng lặp Bubble Tea, trạng thái màn hình và lịch cập nhật quota. |
+| [manage_controls.go](internal/dashboard/manage_controls.go) | Xử lý bàn phím, chuột, tìm kiếm và các biểu mẫu thao tác tài khoản. |
+| [manage_view.go](internal/dashboard/manage_view.go) | Dựng màn hình dashboard, danh sách tài khoản, hộp thoại và thanh trạng thái. |
+| [layout.go](internal/dashboard/layout.go) | Tính kích thước các panel và sắp xếp phím tắt theo chiều rộng terminal. |
+| [quota_view.go](internal/dashboard/quota_view.go) | Hiển thị lưới quota năm cột, thanh tiến độ và đồng hồ đếm ngược đến giờ reset. |
+| [overview.go](internal/dashboard/overview.go) | Dựng bảng tổng quan nhiều tài khoản và mức quota thấp nhất của từng profile. |
+| [signin.go](internal/dashboard/signin.go) | Hiển thị tiến độ đăng nhập, xử lý hủy và chọn profile vừa xác minh. |
+| [focus_windows.go](internal/dashboard/focus_windows.go) | Yêu cầu Windows đưa cửa sổ terminal trở lại foreground sau đăng nhập. |
+| [focus_other.go](internal/dashboard/focus_other.go) | Cung cấp hàm tương ứng ngoài Windows. |
+| [theme.go](internal/dashboard/theme.go) | Định nghĩa màu Catppuccin Mocha, khung và chế độ ASCII. |
+| [dashboard.go](internal/dashboard/dashboard.go) | In quota dạng văn bản cho lệnh CLI. |
+| [dashboard_test.go](internal/dashboard/dashboard_test.go) | Kiểm tra bố cục, màu, tương tác và trạng thái dashboard sau đăng nhập. |
+| [quota_view_test.go](internal/dashboard/quota_view_test.go) | Kiểm tra các cột quota thẳng hàng khi đổi kích thước hoặc dữ liệu reset. |
+| [testdata/dashboard-80.golden](internal/dashboard/testdata/dashboard-80.golden) | Mẫu đầu ra dùng để đối chiếu giao diện dashboard ở 80 × 24. |
+
+### `internal/profiles/` · Profile, phiên và cache
+
+| Tệp | Chức năng |
+| --- | --- |
+| [store.go](internal/profiles/store.go) | Quản lý thư mục profile, trạng thái lưu trên đĩa và thiết lập dashboard. |
+| [service.go](internal/profiles/service.go) | Xác minh danh tính khi đăng nhập, truy vấn quota, cập nhật cache và lên lịch thử lại khi có lỗi. |
+| [security_windows.go](internal/profiles/security_windows.go) | Kiểm tra quyền NTFS, metadata tệp và khóa giữa các tiến trình. |
+| [security_other.go](internal/profiles/security_other.go) | Cung cấp các hàm thay thế báo rằng kho profile yêu cầu Windows. |
+| [migration.go](internal/profiles/migration.go) | Nhập và xác minh profile từ thư mục dữ liệu GravityQuota khác. |
+| [migration_journal.go](internal/profiles/migration_journal.go) | Ghi nhận tiến độ nhập profile để hoàn tất hoặc phục hồi khi bị gián đoạn. |
+| [store_windows_test.go](internal/profiles/store_windows_test.go) | Kiểm tra ACL, khóa liên tiến trình, đổi tên profile và phát hiện hard link. |
+| [service_windows_test.go](internal/profiles/service_windows_test.go) | Kiểm tra cache, đối chiếu tài khoản, giới hạn truy vấn đồng thời và xử lý lỗi. |
+| [migration_windows_test.go](internal/profiles/migration_windows_test.go) | Kiểm tra nhập profile, phục hồi và hoàn tác khi có lỗi. |
+
+### `scripts/` · Build và kiểm thử trên Windows
+
+| Tệp | Chức năng |
+| --- | --- |
+| [build-windows.ps1](scripts/build-windows.ps1) | Build `dist\gq.exe` cho Windows x64. |
+| [install-windows.ps1](scripts/install-windows.ps1) | Cài hoặc gỡ GravityQuota và cập nhật PATH cho người dùng hiện tại. |
+| [test-windows-isolation.ps1](scripts/test-windows-isolation.ps1) | So sánh các phiên `agy` với thư mục home và cách lưu phiên khác nhau. |
+| [test-token-refresh.ps1](scripts/test-token-refresh.ps1) | Theo dõi hạn phiên và kiểm tra việc Antigravity làm mới phiên khi truy vấn quota. |
+
+Chạy bộ kiểm thử và kiểm tra tĩnh từ thư mục gốc của dự án.
+
+```powershell
+go test ./...
+go vet ./...
+```

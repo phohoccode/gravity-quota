@@ -35,6 +35,12 @@ func (m manager) key(key tea.KeyMsg) (manager, tea.Cmd) {
 	if name == "q" {
 		return m, tea.Quit
 	}
+	if name == "f3" && (m.panel == accounts || m.panel == settingsPanel || m.panel == shortcuts) {
+		m.aboutReturn = m.panel
+		m.panel = aboutPanel
+		m.aboutOffset = 0
+		return m, nil
+	}
 	if m.panel != accounts {
 		return m.dialogKey(name)
 	}
@@ -130,6 +136,18 @@ func (m manager) key(key tea.KeyMsg) (manager, tea.Cmd) {
 }
 
 func (m manager) dialogKey(key string) (manager, tea.Cmd) {
+	if m.panel == aboutPanel {
+		switch key {
+		case "esc":
+			m.panel = m.aboutReturn
+		case "up", "k", "pgup":
+			m.aboutOffset = max(0, m.aboutOffset-1)
+		case "down", "j", "pgdown":
+			m.aboutOffset = min(max(0, len(m.aboutLines())-max(1, m.layout().body.height-4)), m.aboutOffset+1)
+		}
+		return m, nil
+	}
+
 	if key == "esc" || (key == "n" && (m.panel == installPrompt || m.panel == removePrompt)) {
 		if m.busy == "" || m.busy == "Refreshing quota" || m.panel == shortcuts {
 			m.panel, m.issue = accounts, ""

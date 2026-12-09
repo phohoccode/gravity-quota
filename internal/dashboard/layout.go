@@ -143,7 +143,9 @@ func (m manager) bindings() []binding {
 	case settingsPanel:
 		save := enter("Save")
 		save.disabled = m.busy != ""
-		return []binding{save, hint("Up/Down", "Select"), hint("Left/Right", "Change"), back}
+		return []binding{save, hint("Up/Down", "Select"), hint("Left/Right", "Change"), special(tea.KeyF3, "F3", "About"), back}
+	case aboutPanel:
+		return []binding{back, hint("Up/Down", "Scroll"), quit}
 	case shortcuts, overview:
 		return []binding{back, quit}
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"gravityquota/internal/buildinfo"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,7 +20,7 @@ func runCLI(args ...string) (string, error) {
 
 func TestVersionAndCommandValidation(t *testing.T) {
 	output, err := runCLI("version")
-	if err != nil || output != "gq "+version+"\n" {
+	if err != nil || output != "gq "+buildinfo.Current().Version+"\n" {
 		t.Fatalf("version output = %q, error = %v", output, err)
 	}
 	if _, err := runCLI("watch", "--interval=1s"); err == nil || !strings.Contains(err.Error(), "at least 5s") {

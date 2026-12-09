@@ -1,5 +1,15 @@
 # GravityQuota
 
+Developed by **phohoccode** · Copyright © 2026 phohoccode.
+
+Independent, local-first Antigravity quota monitor. Phiên đăng nhập được quản lý bởi Antigravity CLI chính thức; GravityQuota không thêm telemetry hoặc online license verification.
+
+GravityQuota is an independent quota monitoring tool and is not affiliated with, endorsed by, or sponsored by Google.
+
+**License:** chưa có giấy phép dự án được chủ sở hữu phê duyệt. [LICENSE](LICENSE) ghi trạng thái hiện tại; [đề xuất Freeware Proprietary](docs/legal/LICENSE_PROPOSAL.md) chưa có hiệu lực. Thành phần bên thứ ba giữ nguyên giấy phép trong [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); còn một thiếu sót văn bản upstream cần xác nhận trước khi kết luận đủ điều kiện phân phối.
+
+Nhấn **F3** để mở About, **Esc** để quay lại. `gq version` và `gq --version` giữ output hiện tại; dùng `gq version --json` cho metadata có schema hoặc `gq version --verbose` cho thông tin sản phẩm/build đầy đủ.
+
 ## Refresh quota
 
 - **R** (phím `r`): refresh account đang chọn. **Shift+R**: refresh toàn bộ account đã nạp, kể cả account bị bộ lọc ẩn.
@@ -30,6 +40,10 @@ Cần Windows x64 và ổ NTFS cục bộ. Nếu đã có `gq.exe`, nhấp đúp
 ```
 
 Script tạo `dist\gq.exe` cho `windows/amd64`. Nếu dùng Go portable, truyền đường dẫn đầy đủ bằng `-Go`.
+
+Pipeline mới tạo VERSIONINFO và build metadata từ `internal/buildinfo`, kiểm tra executable trong staging rồi mới thay artifact trước đó. Output kèm SHA-256, `buildinfo.json`, copyright, trạng thái license, bản đề xuất và third-party notices trong `dist/` và ZIP. Version mặc định vẫn là `0.2.0`; channel mặc định `development` không chứng nhận độ ổn định. Build tools được tải lúc build, không chạy lúc dùng ứng dụng. Executable chưa được ký Authenticode.
+
+Chưa có icon chính thức được phê duyệt. Khi có asset hợp lệ, dùng `-Icon <approved.ico>`; xem [yêu cầu icon](docs/assets/ICON_REQUIREMENTS.md). Có thể dùng `SOURCE_DATE_EPOCH` để cố định thời gian build. Không sửa tài liệu license thành giấy phép có hiệu lực trước khi chủ sở hữu phê duyệt.
 
 ```powershell
 .\scripts\build-windows.ps1 -Go 'C:\Go\bin\go.exe'

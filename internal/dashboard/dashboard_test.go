@@ -57,7 +57,7 @@ func TestSignInReturnsToLiveDashboard(t *testing.T) {
 }
 
 func testManager() manager {
-	m := newManager(ManagementOptions{Version: "0.2.0"})
+	m := newManager(ManagementOptions{})
 	m.renderer = lipgloss.NewRenderer(io.Discard)
 	m.renderer.SetColorProfile(termenv.TrueColor)
 	m.plainTerminal = false

@@ -1,5 +1,13 @@
 # Nghiên cứu quota và tách phiên Antigravity
 
+## Branding, metadata và license — 2026-12-10
+
+Windows amd64, Go 1.27.5; giữ product version 0.2.0. Metadata tập trung trong internal/buildinfo; CLI giữ version một dòng và thêm JSON/verbose, TUI thêm copyright và About F3/Esc. Build dùng go-winres v0.3.3 để nhúng VERSIONINFO từ cùng metadata, kiểm chứng CLI/PE trong staging rồi mới thay dist/gq.exe; kèm checksum, JSON và hồ sơ license/notices. Không thay OAuth, isolation, quota/cache hoặc scheduler.
+
+LICENSE chỉ ghi trạng thái chưa được duyệt; bản Freeware Proprietary là đề xuất chưa có hiệu lực. Third-party notices giữ nguyên license/attribution của dependency thật và build tools. go-localereader v0.0.1 thiếu LICENSE đầy đủ dù README ghi MIT; cần xác nhận upstream. Chưa có icon được chủ sở hữu duyệt nên pipeline không nhúng icon mặc định. Executable chưa ký Authenticode. Không chạy live Google trong lượt này.
+
+Xem [BRANDING_AND_LICENSE_REPORT.md](audit/BRANDING_AND_LICENSE_REPORT.md) cho metadata thực tế, checksum, kết quả kiểm thử, số đo performance và các mục PENDING/N/A; các báo cáo trước là bằng chứng lịch sử.
+
 ## Adaptive refresh — 2026-12-10
 
 Windows amd64, Go 1.27.5, GravityQuota 0.2.0. Thay lịch chung 5 phút bằng scheduler tập trung theo stable profile ID; Adaptive mới dùng selected 30s/background 120s/near-reset 30s/blur 300s, có jitter. Cấu hình cũ giữ Fixed Interval; thêm Manual Only và lựa chọn initial refresh. Cache TTL 15s, manual cooldown 10s/account, concurrency 2, persisted backoff 5s–5m tiếp tục do service sở hữu. Không thay runtime OAuth, isolation, ACL hoặc `agy usage --json`.

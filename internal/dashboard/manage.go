@@ -18,16 +18,17 @@ import (
 	"github.com/muesli/termenv"
 
 	"gravityquota/internal/agy"
+	"gravityquota/internal/buildinfo"
 	"gravityquota/internal/profiles"
 )
 
 type ManagementOptions struct {
-	Root, Binary, Version string
-	Timeout, TTL          time.Duration
-	Workers               int
+	Root, Binary string
+	Timeout, TTL time.Duration
+	Workers      int
 }
 
-const dashboardTitle = "GravityQuota"
+const dashboardTitle = buildinfo.ProductName
 
 func Manage(ctx context.Context, options ManagementOptions) error {
 	m := newManager(options)
@@ -35,8 +36,8 @@ func Manage(ctx context.Context, options ManagementOptions) error {
 	return runManager(ctx, m)
 }
 
-func Watch(ctx context.Context, svc profiles.Service, names []string, interval time.Duration, version, providerVersion string) error {
-	m := newManager(ManagementOptions{Version: version})
+func Watch(ctx context.Context, svc profiles.Service, names []string, interval time.Duration, providerVersion string) error {
+	m := newManager(ManagementOptions{})
 	m.svc, m.names, m.providerVersion = svc, names, providerVersion
 	m.preferences.Interval = interval
 	m.preferences.Mode = "fixed"
@@ -83,6 +84,7 @@ const (
 	settingsPanel
 	shortcuts
 	overview
+	aboutPanel
 )
 
 type manager struct {
@@ -110,6 +112,8 @@ type manager struct {
 	settingIndex                int
 	confirmation                *huh.Confirm
 	auth                        authentication
+	aboutOffset                 int
+	aboutReturn                 panel
 	overviewOffset              int
 	now                         time.Time
 	width, height               int
@@ -297,9 +301,16 @@ func (m *manager) selectName(name string) {
 
 func (m manager) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
+	metadataNavigation := false
+	switch msg.(type) {
+	case tea.KeyMsg, tea.MouseMsg:
+		metadataNavigation = m.panel == aboutPanel || next.panel == aboutPanel
+	}
 	switch msg.(type) {
 	case tick, tea.KeyMsg, tea.MouseMsg, tea.FocusMsg, tea.BlurMsg, setupResult, loaded, refreshed, accountChange, preferencesSaved, signInEvent:
-		cmd = tea.Batch(cmd, next.dispatch())
+		if !metadataNavigation {
+			cmd = tea.Batch(cmd, next.dispatch())
+		}
 	}
 	if m.busy == "" && next.busy != "" {
 		cmd = tea.Batch(cmd, next.spinner.Tick)

@@ -67,7 +67,7 @@ func TestMockLongRunningSoak(t *testing.T) {
 		t.Fatalf("mock profile did not reach live state: %v", err)
 	}
 
-	m := newManager(ManagementOptions{Version: "0.2.0"})
+	m := newManager(ManagementOptions{})
 	m.renderer = lipgloss.NewRenderer(ioDiscard{})
 	m.renderer.SetColorProfile(termenv.TrueColor)
 	m.plainTerminal = false

@@ -13,11 +13,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"gravityquota/internal/agy"
+	"gravityquota/internal/buildinfo"
 	"gravityquota/internal/dashboard"
 	"gravityquota/internal/profiles"
 )
-
-var version = "0.2.0"
 
 func main() {
 	explorerLaunch, err := prepareLaunch()
@@ -42,14 +41,14 @@ func rootCommand() *cobra.Command {
 		Short:         "GravityQuota — quota monitor for isolated Antigravity profiles",
 		SilenceUsage:  true,
 		SilenceErrors: true,
-		Version:       version,
+		Version:       buildinfo.Current().Version,
 		Args:          cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := cfg.validate(); err != nil {
 				return err
 			}
 			return dashboard.Manage(cmd.Context(), dashboard.ManagementOptions{
-				Root: cfg.root, Binary: cfg.binary, Version: version, Timeout: cfg.timeout, TTL: cfg.ttl, Workers: cfg.workers,
+				Root: cfg.root, Binary: cfg.binary, Timeout: cfg.timeout, TTL: cfg.ttl, Workers: cfg.workers,
 			})
 		},
 	}
@@ -79,13 +78,8 @@ func rootCommand() *cobra.Command {
 		},
 	}
 	root.AddCommand(probe, cfg.add(), cfg.remove(), cfg.list(), cfg.login(), cfg.migrate(), cfg.quota(false), cfg.quota(true), cfg.watch(), cfg.doctor())
-	root.AddCommand(&cobra.Command{
-		Use: "version", Short: "Show the GravityQuota version", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			_, err := fmt.Fprintln(cmd.OutOrStdout(), "gq "+version)
-			return err
-		},
-	})
+	root.AddCommand(versionCommand())
+
 	return root
 }
 
@@ -297,7 +291,7 @@ func (c *settings) watch() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return dashboard.Watch(cmd.Context(), svc, names, interval, version, agyVersion)
+			return dashboard.Watch(cmd.Context(), svc, names, interval, agyVersion)
 		},
 	}
 	cmd.Flags().DurationVar(&interval, "interval", profiles.DefaultRefreshInterval, "Time between automatic refresh cycles")
@@ -313,7 +307,7 @@ func (c *settings) doctor() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "gq %s · agy %s\nProtected Windows profile directory: %s\n", version, agyVersion, svc.Root)
+			fmt.Fprintf(cmd.OutOrStdout(), "gq %s · agy %s\nProtected Windows profile directory: %s\n", buildinfo.Current().Version, agyVersion, svc.Root)
 			names, err := svc.List(cmd.Context())
 			if err != nil {
 				return err

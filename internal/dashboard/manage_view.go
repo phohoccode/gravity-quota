@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"gravityquota/internal/agy"
+	"gravityquota/internal/buildinfo"
 	"gravityquota/internal/profiles"
 )
 
@@ -65,7 +66,14 @@ func (m manager) View() string {
 				pieces = append(pieces, t.key.Render(b.caption)+" "+t.text.Render(b.label))
 			}
 		}
-		place(layout.statusY+1+row, " "+strings.Join(pieces, "   "))
+		line := " " + strings.Join(pieces, "   ")
+		if row == len(layout.footer)-1 && layout.width < 80 {
+			brand := t.muted.Render(buildinfo.CopyrightNotice(t.ascii))
+			if ansi.StringWidth(line)+ansi.StringWidth(brand)+3 <= layout.width {
+				line = splitLine(line, brand+" ", layout.width, "...")
+			}
+		}
+		place(layout.statusY+1+row, line)
 	}
 	for i, line := range canvas {
 		canvas[i] = pad(line, layout.width)
@@ -74,9 +82,10 @@ func (m manager) View() string {
 }
 
 func (m manager) header(t theme, width int) string {
-	left := " " + t.logo.Render(" GQ ") + "  " + t.strong.Render("GravityQuota")
-	if m.options.Version != "" {
-		left += " " + t.muted.Render("v"+m.options.Version)
+	left := " " + t.logo.Render(" GQ ") + "  " + t.strong.Render(buildinfo.ProductName)
+	left += " " + t.muted.Render("v"+buildinfo.Current().Version)
+	if width >= 80 {
+		left += "  " + t.muted.Render(buildinfo.CopyrightNotice(t.ascii))
 	}
 	var right string
 	indicator := t.glyph("●", "*") + " "
@@ -86,7 +95,7 @@ func (m manager) header(t theme, width int) string {
 	case m.ready():
 		right = t.success.Render(indicator + "Antigravity " + m.providerVersion)
 		for _, row := range m.rows {
-			if row.Status == profiles.Live {
+			if row.Status == profiles.Live && width >= 100 {
 				right += "  " + t.secondary.Render("Connected")
 				break
 			}
@@ -340,6 +349,11 @@ func (m manager) dialog(t theme) (string, []string) {
 			}
 		}
 		body = append(body, "", t.muted.Render("Automatic uses the best character set for your terminal."))
+	case aboutPanel:
+		heading = "About " + buildinfo.ProductName
+		lines := m.aboutLines()
+		start := min(m.aboutOffset, max(0, len(lines)-1))
+		body = lines[start:]
 	case shortcuts:
 		heading = "Keyboard shortcuts"
 		body = []string{"Up / Down      Select an account or scroll the focused pane",
@@ -349,6 +363,7 @@ func (m manager) dialog(t theme) (string, []string) {
 			"O              Open all accounts overview",
 			"R              Refresh selected account",
 			"Shift+R        Refresh all accounts",
+			"F3             About GravityQuota",
 			"Q              Quit"}
 		if !m.watchOnly {
 			body = append(body, "A / L          Add an account or sign in",

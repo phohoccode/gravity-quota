@@ -10,7 +10,7 @@ GravityQuota (`gq`) là ứng dụng terminal trên Windows để theo dõi quot
 
 Cần Windows x64 và ổ NTFS cục bộ. Nếu đã có `gq.exe`, nhấp đúp để mở dashboard.
 
-Để build từ mã nguồn, cài Go 1.24 trở lên rồi chạy từ thư mục gốc của dự án trong PowerShell.
+Để build từ mã nguồn, cài Go 1.25 trở lên rồi chạy từ thư mục gốc của dự án trong PowerShell.
 
 ```powershell
 .\scripts\build-windows.ps1

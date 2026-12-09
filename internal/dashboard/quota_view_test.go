@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,63 @@ import (
 
 	"gravityquota/internal/agy"
 )
+
+func TestQuotaPercentageBoundaries(t *testing.T) {
+	for _, test := range []struct {
+		fraction float64
+		want     string
+	}{
+		{0, "0.0%"},
+		{0.001, "0.1%"},
+		{0.01, "1.0%"},
+		{0.025, "2.5%"},
+		{0.5, "50.0%"},
+		{0.999, "99.9%"},
+		{1, "100.0%"},
+		{math.NaN(), "Unavailable"},
+	} {
+		got := percentage(test.fraction)
+		if math.IsNaN(test.fraction) {
+			bucket := agy.Bucket{Fraction: &test.fraction}
+			_, got, _ = meter(testManager().palette(), bucket, 16)
+		}
+		if got != test.want {
+			t.Errorf("percentage(%v) = %q, want %q", test.fraction, got, test.want)
+		}
+	}
+}
+
+func TestResetCountdownWithTimezoneAndClockChanges(t *testing.T) {
+	previousLocal := time.Local
+	defer func() { time.Local = previousLocal }()
+	resetUTC := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	nowUTC := resetUTC.Add(-2 * time.Hour)
+	reset := resetUTC
+	for _, zone := range []*time.Location{
+		time.FixedZone("UTC", 0),
+		time.FixedZone("UTC+09", 9*60*60),
+		time.FixedZone("UTC-08", -8*60*60),
+	} {
+		time.Local = zone
+		stamp, remaining := resetValues(&reset, nowUTC, "—")
+		if want := resetUTC.In(zone).Format("Jan 02 15:04"); stamp != want || remaining != "2h 00m 00s" {
+			t.Fatalf("timezone %s produced stamp %q and countdown %q", zone, stamp, remaining)
+		}
+	}
+	for _, test := range []struct {
+		now  time.Time
+		want string
+	}{
+		{nowUTC.Add(-time.Hour), "3h 00m 00s"},
+		{nowUTC.Add(30 * time.Minute), "1h 30m 00s"},
+		{resetUTC.Add(time.Second), "Due"},
+	} {
+		_, got := resetValues(&reset, test.now, "—")
+		if got != test.want {
+			t.Fatalf("clock jump to %s produced countdown %q, want %q", test.now.Format(time.RFC3339), got, test.want)
+		}
+	}
+}
 
 func TestQuotaGridAlignsAcrossGroupsAndResizes(t *testing.T) {
 	model := testManager()

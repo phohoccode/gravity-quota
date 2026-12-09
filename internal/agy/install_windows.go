@@ -10,15 +10,18 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"golang.org/x/sys/windows"
 )
 
 // This is the release manifest used by Google's Windows Antigravity CLI installer.
 const releaseManifests = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/"
+const releaseAssetHost = "storage.googleapis.com"
 
 type release struct {
 	Version string `json:"version"`
@@ -29,7 +32,7 @@ type release struct {
 func Install(ctx context.Context) error {
 	destination := officialPath()
 	if destination == "" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
-		return errors.New("Antigravity needs a Windows x64 or ARM64 user profile")
+		return errors.New("the Antigravity CLI requires a Windows x64 or ARM64 user profile")
 	}
 	if client, err := Open(destination); err == nil {
 		_, err := client.Version(ctx)
@@ -37,7 +40,7 @@ func Install(ctx context.Context) error {
 	}
 
 	httpClient := &http.Client{CheckRedirect: func(req *http.Request, previous []*http.Request) error {
-		if req.URL.Scheme != "https" || len(previous) >= 10 {
+		if !trustedReleaseURL(req.URL.String()) || len(previous) >= 10 {
 			return errors.New("the Antigravity download redirected to an invalid address")
 		}
 		return nil
@@ -50,7 +53,7 @@ func Install(ctx context.Context) error {
 	body, readErr := io.ReadAll(io.LimitReader(manifestBody, 64<<10))
 	_ = manifestBody.Close()
 	if readErr != nil || json.Unmarshal(body, &manifest) != nil || manifest.Version == "" {
-		return errors.New("Google returned an unreadable Antigravity release manifest")
+		return errors.New("the Google release service returned an unreadable Antigravity release manifest")
 	}
 	digest, err := hex.DecodeString(manifest.SHA512)
 	if err != nil || len(digest) != sha512.Size {
@@ -103,8 +106,11 @@ func Install(ctx context.Context) error {
 }
 
 func releaseDownload(ctx context.Context, client *http.Client, address string) (io.ReadCloser, error) {
+	if !trustedReleaseURL(address) {
+		return nil, errors.New("the Antigravity release URL is invalid")
+	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
-	if err != nil || request.URL.Scheme != "https" || request.URL.Host == "" || request.URL.User != nil {
+	if err != nil || !trustedReleaseURL(request.URL.String()) {
 		return nil, errors.New("the Antigravity release URL is invalid")
 	}
 	response, err := client.Do(request)
@@ -113,7 +119,15 @@ func releaseDownload(ctx context.Context, client *http.Client, address string) (
 	}
 	if response.StatusCode != http.StatusOK {
 		_ = response.Body.Close()
-		return nil, fmt.Errorf("Google returned HTTP %d", response.StatusCode)
+		return nil, fmt.Errorf("the Google release service returned HTTP %d", response.StatusCode)
 	}
 	return response.Body, nil
+}
+
+func trustedReleaseURL(address string) bool {
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme != "https" || u.User != nil || !strings.EqualFold(u.Hostname(), releaseAssetHost) {
+		return false
+	}
+	return u.Port() == "" || u.Port() == "443"
 }

@@ -63,11 +63,11 @@ Ngày 2026-12-09, kiểm thử trên Windows amd64 với Go 1.27.5 và `agy` 1.5
 | MOCK TEST | PASS | `go test -count=1 ./...` và `go test -race -count=1 -v ./...`. Kiểm thử nhiều profile, giới hạn worker, hủy truy vấn, cache hỏng, profile thiếu, mất mạng, 429, access token hết hạn, refresh token hết hạn hoặc bị thu hồi, phiên sai tài khoản và exponential backoff. |
 | MOCK TEST | PASS | `TestMigrationBatchVerificationAndIdempotence`, `TestInterruptedMigrationHidesPartialBatchAndRecovers` và `TestPublishFailureRollsBackWithoutOverwritingConflict`. Chạy trên NTFS thật với `agy` giả lập, kiểm tra giữ nguyên nguồn, tạo cache xác minh ở đích, rollback, khôi phục sau khi công bố dở và chạy lại. |
 | MOCK TEST | PASS | Chạy `dist\gq.exe` với `agy` giả lập cho `version`, `add`, `login`, `list`, `probe`, `migrate`, `quota`, `refresh`, `doctor`, `remove`. Kiểm tra JSON, mã thoát lỗi và phạm vi xóa theo thư mục dữ liệu. Trong terminal Windows, `watch` hiển thị hai profile, countdown tự giảm, kỳ tự động dùng `cached`, phím `r` trả `live` mới và `q` thoát mã `0`. |
-| MOCK TEST | PASS | `TestHungAgyCleansUpDescendants` kiểm tra tiến trình con đã kết thúc qua Windows API. Lô cuối của bài kiểm tra 24 lần hủy dưới race detector giữ `3` goroutine và `167` handle, heap sau GC tăng khoảng `86 KiB`. Đây là phép thử ngắn trên tải giả lập. |
+| MOCK TEST | PASS | `TestHungAgyCleansUpDescendants` xác nhận descendant kết thúc qua Windows API. Handle audit sau đó phân loại được phần tăng ban đầu là Windows Go I/O completion/thread-pool worker initialization; sau warm-up, ba lô 24 lần hủy giữ nguyên handles/goroutines. Heap sau GC ở lô đo cuối tăng `5,072` bytes. |
 | MOCK BENCHMARK | PASS | `go test -run '^$' -bench . -benchmem ./internal/dashboard ./internal/profiles` trên Intel Core i5-11400H. Render 32 profile mất `0,291 ms/op`, `49.555 B/op`. Đọc cache của 16 profile qua hai worker mất `9,34 ms/op`, `179.991 B/op`. |
 | WINDOWS BUILD | PASS | `go vet ./...`, `scripts/build-windows.ps1`, `dist\gq.exe version`. Cài, cài lại và gỡ bằng `scripts/install-windows.ps1` trên Windows. Kiểm tra PowerShell tìm đúng `gq.exe` qua `PATH`, số mục cài bằng `1`, và `PATH` user được khôi phục đúng giá trị và kiểu registry sau khi gỡ. |
 
-Lần kiểm tra cài lại đầu tiên trả `FAIL` do PowerShell chuyển giá trị backup rỗng thành đường dẫn không hợp lệ. Sau khi chuyển sang `[NullString]::Value`, cài lại và gỡ đạt. Lần kiểm tra tài nguyên đầu tiên ghi nhận handle tăng trong lúc Windows I/O tạo worker. Bài kiểm tra sau làm nóng I/O và đo độ ổn định qua các lô hủy. Race detector đạt ở lần chạy cuối.
+Lần kiểm tra cài lại đầu tiên trả `FAIL` do PowerShell chuyển giá trị backup rỗng thành đường dẫn không hợp lệ. Sau khi chuyển sang `[NullString]::Value`, cài lại và gỡ đạt. Điều tra handle dùng snapshot loại object từ PowerShell ngoài tiến trình, tránh làm nhiễu process đang đo: 153→159→171→171 handles qua ba lô hủy; phần tăng gồm `WaitCompletionPacket`, `Thread`, `Event`, `IRTimer`, rồi plateau. Regression làm nóng dựa trên hai lô ổn định thay cho tăng thời gian chờ. `go test`, shuffle chạy riêng và race đều đạt; một lượt shuffle chạy đồng thời với full suite không plateau trong 8 lô và được ghi nhận là lần thất bại, không bỏ qua.
 
 ### Rà soát dữ liệu xác thực
 
@@ -85,7 +85,7 @@ Khung đơn sắc được tái hiện trong Windows Terminal khi phiên thử n
 - Windows Terminal chạy bản thật ở 80 × 24, 100 × 30, 120 × 40, 160 × 44 và 156 × 41 khi phóng tối đa. Màn hình thử nghiệm giới hạn yêu cầu 160 × 50 xuống 44 dòng. Test bố cục và độ rộng Unicode đạt tại đúng 160 × 50.
 - Kiểm chứng bảng tổng quan, tìm kiếm, thao tác chuột, cấu hình và các trạng thái tải, trống, lỗi, thiếu Antigravity. Trên thư mục kiểm thử riêng, xác nhận tạo, đổi tên, xóa profile và lưu tùy chọn đơn sắc. Luồng đăng nhập mở menu Google OAuth thật của Antigravity.
 - `dist\gq.exe refresh --json` trả trạng thái `live` và hai nhóm quota cho mỗi profile hiện có. Dữ liệu dùng để thao tác TUI trong cửa sổ kiểm thử nằm trong thư mục riêng.
-- `go vet ./...` và `go test -race -count=1 ./...` đạt. Benchmark 32 profile tại 120 × 40 đạt khoảng 0,72 ms mỗi khung và 153 kB cấp phát mỗi lượt trên Intel Core i5-11400H. Countdown chạy cục bộ mỗi giây và chu kỳ truy vấn mặc định là 60 giây.
+- `go vet ./...` và `go test -race -count=1 ./...` đạt. Benchmark 32 profile tại 120 × 40 đạt khoảng 0,72 ms mỗi khung và 153 kB cấp phát mỗi lượt trên Intel Core i5-11400H. Countdown chạy cục bộ mỗi giây. Sau audit ngày 2026-12-09, chu kỳ truy vấn mặc định là 5 phút; các giá trị người dùng đã lưu được giữ nguyên.
 
 ## Vòng đời Google OAuth trong dashboard
 
@@ -106,6 +106,29 @@ Ngày 2026-12-09, kiểm tra `gq 0.2.0` trên Windows amd64 với `agy 1.5.27`, 
 | `TestLiveEmptyProfile` với `GQ_TEST_AGY` trỏ tới `agy 1.5.27` | Home mới xác minh được storage riêng và không nhận phiên đăng nhập của host. |
 | `go build -trimpath -ldflags '-s -w' -o dist\gq.exe ./cmd/gq` | Build Windows amd64 với `CGO_ENABLED=0`. `dist\gq.exe version` trả `gq 0.2.0`. |
 | Linux amd64 và macOS amd64 | Kiểm tra biên dịch. |
+
+## Bằng chứng live cho system audit 2026-12-09
+
+- Windows amd64 manifest từ endpoint cập nhật Antigravity hiện trả `agy` 1.5.27, URL tải qua HTTPS trên `storage.googleapis.com` và SHA-512 dạng 128 ký tự hex. Bản cài `agy.exe` trên máy có Authenticode hợp lệ do Google LLC ký. Installer GravityQuota chỉ chấp nhận artifact host này và xác minh SHA-512 cùng phiên bản trước khi cài.
+- `dist/gq.exe probe --agy <official agy.exe>` gọi `agy usage --json` thành công trong 3,403 ms, quan sát 2 nhóm, 4 bucket, `remaining_fraction` dạng number và `reset_time` dạng string. Probe chỉ lưu schema và số lượng; không ghi giá trị quota hoặc danh tính tài khoản.
+- `TestLiveEmptyProfile` với `agy` 1.5.27 đạt trên Windows. Test chỉ tạo profile tạm và xác nhận file-token storage được dùng, không đọc hay thay đổi profile thật.
+- `TestLiveQuotaRendersProviderFractions` chạy một refresh qua `profiles.Service` trên một profile đã liên kết. Danh tính trả về khớp binding, kết quả là `Live`, và cùng snapshot 2 nhóm/4 bucket được dựng thành hai phần trăm quota trong dashboard. Cache được cập nhật bằng đúng đường refresh của ứng dụng; không lưu raw output, tên profile hay giá trị quota trong ghi chú.
+- `TestLiveMultiAccountIsolation` chạy đồng thời hai profile hiện có với binding khác nhau qua `profiles.Service.Query(force=true)`. Cả hai trả `Live`, state binding không đổi và cache/snapshot được lưu trong profile tương ứng. Chỉ dùng truy vấn quota, không gửi prompt; output không chứa email hoặc tên.
+- Sau kiểm toán, client quota được chuyển từ `agy -p "/usage" --output-format json` sang lệnh chính thức `agy usage --json` (tương đương đầu ra theo tài liệu Antigravity). Giữ nguyên `--log-file` riêng tư, home/env/profile tách biệt và kiểm chứng nhận dạng. Chạy lại `TestLiveQuotaRendersProviderFractions` sau thay đổi: live refresh, account binding, hai nhóm/bốn bucket và phần trăm hiển thị đạt. [Tài liệu lệnh usage](https://antigravity.google/docs/cli/commands/usage/)
+- `go test -race -count=1 ./...` đạt khi chạy riêng. Test dọn tiến trình treo theo dõi goroutine, Windows process handle và heap; thời gian chờ dọn handle được giới hạn và kiểm tra trạng thái thật.
+
+## Final Stability Validation — 2026-12-09
+
+- Windows 11 Home Single Language build 26300, Go 1.27.5, agy 1.5.27, GravityQuota 0.2.0. Người dùng xác nhận không có Windows VM/user phụ phù hợp và không có profile thử nghiệm tự nhiên đến hạn token; không thay đổi OS clock, mạng, token hay profile thật ngoài hai lượt quota live nêu trên.
+- `TestLiveMultiAccountIsolation` là LIVE PASS cho hai binding hiện có và một đợt concurrent quota refresh. Token renewal sau expiry tự nhiên vẫn PENDING; không sửa/đọc token để ép tình huống.
+- `TestAbnormalGravityQuotaExitCleansUpAgy` là MOCK PASS: tiến trình parent cô lập bị kết thúc khi agy giả lập treo; Windows Job Object dọn child. `TestLookupFailureLifecycle` kiểm tra mock offline→Stale→Live và backoff.
+- `TestResetCountdownWithTimezoneAndClockChanges` là MOCK PASS cho UTC/UTC+9/UTC−8 và clock jump; thay đổi timezone/system clock thật vẫn PENDING.
+- Đo CLI `gq.exe version` qua 30 process start trực tiếp: median 29.47 ms, p95 50.80 ms, min 24.79 ms, max 60.70 ms. TUI Windows PTY không account: working set 19.6–20.9 MB, peak 20.0 MiB; CPU 0.625, 0.859, 0.734 giây trong ba cửa sổ 60 giây. Handle count 165→172→182→182; lần tăng ban đầu có cùng nhóm object I/O worker như test, không tăng ở cửa sổ cuối.
+- Mock soak 24h chạy từ `%TEMP%\gravityquota-mock-soak-retry-20261209`, dùng profile tạm, refresh mỗi 5 phút, render mỗi 10 giây, mẫu resource mỗi phút và outage mock dự kiến giờ 1–2. Lượt đầu bị timeout harness 10 phút nên loại; lượt mới tăng test timeout lên 25h. Mốc 15m đạt lúc `2026-12-09T16:19:20Z`: status Live, 3 refreshes, 90 frames. Tại elapsed 38m: 39 mẫu, 7 refreshes, 228 frames, 2 goroutines, 9 provider calls, cache 364 bytes, max render 3.86 ms, heap 0.75–3.30 MiB; working set sau phút đầu dao động 32.9–55.4 MiB do Windows trim, peak 55.5 MiB, handles 154 ổn định từ phút 16 đến 38. Mốc 1h/6h/24h và outage còn PENDING cho đến khi có telemetry đủ thời gian.
+- Build mới `dist\gq.exe`: Windows amd64, Go 1.27.5, `gq 0.2.0`, 9,698,304 bytes, SHA-256 `304D5E2C88F88193743A75B475CF1BDC8464033984A8483F2B3AB9A53DB61069`.
+
+- Bản `dist/gq.exe` cuối sau audit chạy `refresh --json` trên một profile đã bind: status Live, 2 nhóm/bốn bucket; lệnh kiểm tra chỉ in trạng thái và số nhóm/bucket, không ghi profile name hay giá trị quota vào log.
+- `TestConcurrentForcedQueriesCoalesce` xác nhận hai forced refresh trùng cùng profile chỉ gọi mock provider một lần; request đang chờ khóa dùng snapshot vừa cập nhật. Default refresh mới là 5 phút; interval đã lưu được giữ nguyên.
 
 ## Căn cột quota trên Windows Terminal
 

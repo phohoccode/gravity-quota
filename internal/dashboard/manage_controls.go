@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/huh"
 
 	"gravityquota/internal/agy"
+	"gravityquota/internal/profiles"
 )
 
 func (m manager) key(key tea.KeyMsg) (manager, tea.Cmd) {
@@ -212,7 +213,7 @@ func (m *manager) cycleInterval(backwards bool) {
 	options := [...]time.Duration{15 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute}
 	i := slices.Index(options[:], m.draft.Interval)
 	if i < 0 {
-		m.draft.Interval = time.Minute
+		m.draft.Interval = profiles.DefaultRefreshInterval
 		return
 	}
 	step := 1

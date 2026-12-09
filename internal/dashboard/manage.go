@@ -60,6 +60,7 @@ func runManager(ctx context.Context, m manager) error {
 	defer func() {
 		cancel()
 		m.jobs.Lock()
+		//lint:ignore SA2001 This lock barrier waits for the active worker before leaving the TUI.
 		m.jobs.Unlock()
 	}()
 	_, err = tea.NewProgram(m, tea.WithOutput(os.Stdout), tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithContext(ctx)).Run()
@@ -122,7 +123,7 @@ func newManager(options ManagementOptions) manager {
 		if strings.ContainsFunc(s, func(r rune) bool {
 			return r != '-' && (r < 'a' || r > 'z') && (r < '0' || r > '9')
 		}) {
-			return errors.New("Use lowercase letters, numbers and hyphens.")
+			return errors.New("use lowercase letters, numbers and hyphens")
 		}
 		return nil
 	}

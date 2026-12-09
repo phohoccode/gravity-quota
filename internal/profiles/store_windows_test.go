@@ -66,6 +66,28 @@ func TestPrivateStoreAndCrossProcessLock(t *testing.T) {
 	}
 }
 
+func TestDashboardRefreshDefaultsToFiveMinutes(t *testing.T) {
+	store := newTestStore(t)
+	settings, err := store.LoadDashboardSettings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.Interval != 5*time.Minute {
+		t.Fatalf("new settings use %s refresh interval, want 5m", settings.Interval)
+	}
+	settings.Interval = time.Minute // Keep a user's saved preference intact.
+	if err := store.SaveDashboardSettings(context.Background(), settings); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.LoadDashboardSettings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Interval != time.Minute {
+		t.Fatalf("saved refresh preference changed to %s, want 1m", loaded.Interval)
+	}
+}
+
 func TestRenamePreservesSessionAndRejectsExistingName(t *testing.T) {
 	ctx := context.Background()
 	store := newTestStore(t)

@@ -19,7 +19,7 @@ import (
 var profileName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 var driveName = regexp.MustCompile(`^[A-Za-z]:$`)
 
-const DefaultRefreshInterval = time.Minute
+const DefaultRefreshInterval = 5 * time.Minute
 
 type Store struct{ Root string }
 

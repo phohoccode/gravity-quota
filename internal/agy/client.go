@@ -67,17 +67,22 @@ func Open(binary string) (Client, error) {
 	return Client{}, ErrNotInstalled
 }
 
-var ErrNotInstalled = errors.New("Antigravity CLI was not found; open gq to install it or supply its path with --agy")
+var ErrNotInstalled = errors.New("antigravity CLI was not found; open gq to install it or supply its path with --agy")
 
 func candidates(binary string) []string {
 	if binary != "" {
 		return []string{binary}
 	}
-	paths := []string{"agy"}
 	if standard := officialPath(); standard != "" {
-		paths = append(paths, standard)
+		return []string{standard}
 	}
-	return paths
+	if runtime.GOOS == "windows" {
+		// On Windows, a PATH entry can shadow Google's per-user install and
+		// receive access to the selected profile's authentication files.
+		// Custom installations remain available through an explicit --agy path.
+		return nil
+	}
+	return []string{"agy"}
 }
 
 func officialPath() string {
@@ -256,11 +261,10 @@ func (c Client) execute(ctx context.Context, home string, op operation) ([]byte,
 			}
 		}()
 	}
-	args := []string{"--log-file", pipe, "-p", "/usage", "--output-format", "json"}
+	args := []string{"--log-file", pipe, "usage", "--json"}
 	cmd := exec.CommandContext(commandCtx, c.path, args...)
 	cmd.Dir = home
 	cmd.Env = profileEnv(cmd.Environ(), home)
-	cmd.Env = append(cmd.Env, "AGY_CLI_NONINTERACTIVE_HEADLESS=1")
 	cmd.WaitDelay = 2 * time.Second
 	var out, stderr cappedBuffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
@@ -338,7 +342,8 @@ func profileEnv(base []string, home string) []string {
 		key, _, _ := strings.Cut(entry, "=")
 		key = strings.ToUpper(key)
 		switch key {
-		case "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "TMP", "TEMP", "TMPDIR", "CLOUD_CODE_URL", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME":
+		case "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "TMP", "TEMP", "TMPDIR", "CLOUD_CODE_URL",
+			"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR":
 			continue
 		}
 		if strings.HasPrefix(key, "AGY_") || strings.HasPrefix(key, "GEMINI_") ||

@@ -23,6 +23,13 @@ func TestMain(m *testing.M) {
 	switch os.Getenv("GQ_MOCK_AGY_SCENARIO") {
 	case "":
 		os.Exit(m.Run())
+	case "abrupt-parent":
+		if err := os.Setenv("GQ_MOCK_AGY_SCENARIO", "hung"); err != nil {
+			os.Exit(2)
+		}
+		client := Client{path: os.Args[0]}
+		_, _, _ = client.Usage(context.Background(), os.Getenv("GQ_AUDIT_PARENT_HOME"))
+		os.Exit(1)
 	case "hung-root":
 		child := exec.Command(os.Args[0])
 		child.Env = append(os.Environ(), "GQ_MOCK_AGY_SCENARIO=hung-child")
@@ -57,6 +64,9 @@ func mockAgy(scenario string) int {
 		}
 	}
 	if len(os.Args) < 3 || os.Args[1] != "--log-file" {
+		return 2
+	}
+	if len(os.Args) != 5 || os.Args[3] != "usage" || os.Args[4] != "--json" {
 		return 2
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -102,6 +112,11 @@ func mockAgy(scenario string) int {
 	case "access-expired":
 		fmt.Fprintln(os.Stderr, "access token expired")
 	case "hung":
+		if path := os.Getenv("GQ_MOCK_AGY_CHILD_PID"); path != "" {
+			if err := os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
+				return 2
+			}
+		}
 		time.Sleep(time.Minute)
 	}
 	return 1
@@ -254,6 +269,53 @@ func TestHungAgyCleansUpDescendants(t *testing.T) {
 	}
 }
 
+func TestAbnormalGravityQuotaExitCleansUpAgy(t *testing.T) {
+	home := t.TempDir()
+	if err := mockSession(home); err != nil {
+		t.Fatal(err)
+	}
+	pidFile := filepath.Join(t.TempDir(), "agy-child-pid")
+	parent := exec.Command(os.Args[0], "-test.run=^TestAbnormalGravityQuotaExitCleansUpAgy$")
+	parent.Env = append(os.Environ(),
+		"GQ_MOCK_AGY_SCENARIO=abrupt-parent",
+		"GQ_MOCK_AGY_CHILD_PID="+pidFile,
+		"GQ_AUDIT_PARENT_HOME="+home,
+	)
+	if err := parent.Start(); err != nil {
+		t.Fatal("start isolated parent process")
+	}
+	var childPID uint64
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if body, err := os.ReadFile(pidFile); err == nil {
+			childPID, _ = strconv.ParseUint(string(body), 10, 32)
+			if childPID != 0 {
+				break
+			}
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if childPID == 0 {
+		_ = parent.Process.Kill()
+		_ = parent.Wait()
+		t.Fatal("agy child did not start before parent termination")
+	}
+	child, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(childPID))
+	if err != nil {
+		_ = parent.Process.Kill()
+		_ = parent.Wait()
+		t.Fatal("open isolated agy child process")
+	}
+	defer windows.CloseHandle(child)
+	if err := parent.Process.Kill(); err != nil {
+		t.Fatal("terminate the isolated GravityQuota process")
+	}
+	_ = parent.Wait()
+	if status, err := windows.WaitForSingleObject(child, 5000); status != windows.WAIT_OBJECT_0 || err != nil {
+		t.Fatalf("agy child survived abnormal GravityQuota exit: status=%d error=%v", status, err)
+	}
+}
+
 func TestRepeatedHungRequestsReleaseGoroutines(t *testing.T) {
 	client, dir := mockRuntime(t)
 	t.Setenv("GQ_MOCK_AGY_SCENARIO", "hung")
@@ -266,9 +328,27 @@ func TestRepeatedHungRequestsReleaseGoroutines(t *testing.T) {
 			t.Fatalf("hung usage returned %v", err)
 		}
 	}
-	// Warm up the shared I/O completion port and native scheduler workers.
-	for range 16 {
-		tryTimeout()
+	// Windows lazily adds I/O completion workers and their native handles as
+	// canceled subprocess traffic ramps up. Warm until two full batches plateau.
+	stableWarmBatches, warmBatches := 0, 0
+	for warmBatches < 16 && stableWarmBatches < 2 {
+		baseline := handleCount(t)
+		for range 24 {
+			tryTimeout()
+		}
+		runtime.GC()
+		current := waitForStableHandles(t, 15*time.Second)
+		if current == baseline {
+			stableWarmBatches++
+		} else {
+			stableWarmBatches = 0
+		}
+		warmBatches++
+		t.Logf("Windows cancellation warm-up batch %d: handles %d to %d, stable batches %d",
+			warmBatches, baseline, current, stableWarmBatches)
+	}
+	if stableWarmBatches < 2 {
+		t.Fatalf("Windows handles did not plateau after %d warm-up batches", warmBatches)
 	}
 	var before, after runtime.MemStats
 	for range 3 {
@@ -279,19 +359,59 @@ func TestRepeatedHungRequestsReleaseGoroutines(t *testing.T) {
 			tryTimeout()
 		}
 		runtime.GC()
+		goroutines, remaining := waitForRequestCleanup(t, baseline, handles)
 		runtime.ReadMemStats(&after)
 		heapChange := int64(after.HeapAlloc) - int64(before.HeapAlloc)
-		goroutines, remaining := runtime.NumGoroutine(), handleCount(t)
 		if heapChange > 1<<20 {
 			t.Fatalf("24 canceled requests increased post-GC live heap by %d bytes", heapChange)
 		}
-		t.Logf("24 canceled requests: goroutines %d to %d, handles %d to %d, post-GC heap change %d bytes",
-			baseline, goroutines, handles, remaining, heapChange)
+		t.Logf("24 canceled requests after %d warm-up batches: goroutines %d to %d, handles %d to %d, post-GC heap change %d bytes",
+			warmBatches, baseline, goroutines, handles, remaining, heapChange)
 		if goroutines <= baseline && remaining <= handles {
 			return
 		}
 	}
 	t.Fatal("no stable goroutine and handle count across three cancellation batches")
+}
+
+func waitForRequestCleanup(t *testing.T, goroutines int, handles uint32) (int, uint32) {
+	t.Helper()
+	started := time.Now()
+	deadline := started.Add(5 * time.Second)
+	for {
+		runtime.GC()
+		currentGoroutines, currentHandles := runtime.NumGoroutine(), handleCount(t)
+		if currentGoroutines <= goroutines && currentHandles <= handles {
+			if elapsed := time.Since(started); elapsed > 100*time.Millisecond {
+				t.Logf("Windows handles settled after %s", elapsed.Round(time.Millisecond))
+			}
+			return currentGoroutines, currentHandles
+		}
+		if !time.Now().Before(deadline) {
+			return currentGoroutines, currentHandles
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+func waitForStableHandles(t *testing.T, limit time.Duration) uint32 {
+	t.Helper()
+	started := time.Now()
+	last := handleCount(t)
+	stableSince := started
+	for time.Since(started) < limit {
+		time.Sleep(25 * time.Millisecond)
+		current := handleCount(t)
+		if current != last {
+			last, stableSince = current, time.Now()
+			continue
+		}
+		if time.Since(stableSince) >= time.Second {
+			return current
+		}
+	}
+	t.Fatalf("Windows handle count did not stabilize within %s (last count %d)", limit, last)
+	return last
 }
 
 var getProcessHandleCount = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetProcessHandleCount")

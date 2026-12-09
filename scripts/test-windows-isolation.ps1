@@ -13,9 +13,10 @@ $hostLogs = Join-Path $env:USERPROFILE '.gemini\antigravity-cli\log'
 $hostIdentity = $null
 $firstProfileIdentity = $null
 $authOverrides = @(
-    'GEMINI_HOME', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS',
+	'GEMINI_HOME', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS',
     'AGY_ADC_AUTH', 'GOOGLE_GEMINI_BASE_URL', 'CLOUD_CODE_URL',
-    'AGY_CLI_FORCE_FILE_TOKEN_STORAGE', 'SSH_CONNECTION', 'SSH_CLIENT', 'SSH_TTY'
+	'AGY_CLI_FORCE_FILE_TOKEN_STORAGE', 'SSH_CONNECTION', 'SSH_CLIENT', 'SSH_TTY',
+	'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR'
 )
 
 $cases = @('host', 'home-a', 'home-b', 'file-a', 'file-b', 'host-recheck')

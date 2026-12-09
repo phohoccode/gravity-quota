@@ -265,6 +265,22 @@ func BenchmarkManagerView32Profiles(b *testing.B) {
 	}
 }
 
+func BenchmarkManagerViewProfileScales(b *testing.B) {
+	for _, count := range []int{1, 5, 10, 20, 50, 100, 500} {
+		b.Run(fmt.Sprintf("%d", count), func(b *testing.B) {
+			m := testManager()
+			m.rows = testRows(m.now, count)
+			m.selectName("profile-1")
+			m.width, m.height = 120, 40
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				_ = m.View()
+			}
+		})
+	}
+}
+
 func testRows(now time.Time, count int) []profiles.Result {
 	reset, fraction := now.Add(30*time.Second), 0.5
 	buckets := []agy.Bucket{
@@ -280,8 +296,14 @@ func testRows(now time.Time, count int) []profiles.Result {
 	for i := range results {
 		results[i] = profiles.Result{Name: fmt.Sprintf("profile-%d", i+1), Status: profiles.Live, Snapshot: snapshot}
 	}
-	results[1].Status = profiles.Cached
-	results[2].Status = profiles.Stale
-	results[3].Status, results[3].NeedsLogin, results[3].Snapshot = profiles.Unavailable, true, nil
+	if len(results) > 1 {
+		results[1].Status = profiles.Cached
+	}
+	if len(results) > 2 {
+		results[2].Status = profiles.Stale
+	}
+	if len(results) > 3 {
+		results[3].Status, results[3].NeedsLogin, results[3].Snapshot = profiles.Unavailable, true, nil
+	}
 	return results
 }

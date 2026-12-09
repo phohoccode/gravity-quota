@@ -84,6 +84,59 @@ func TestCacheBackoffAndAccountBinding(t *testing.T) {
 	}
 }
 
+func TestConcurrentForcedQueriesCoalesce(t *testing.T) {
+	store := newTestStore(t)
+	setup := Service{Store: store, Client: &testClient{identity: "mock-account"}, Timeout: time.Second}
+	addTestSession(t, setup, "alpha")
+
+	started, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	client := mockUsage(func(ctx context.Context, _ string) (agy.Snapshot, string, error) {
+		if calls.Add(1) == 1 {
+			close(started)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return agy.Snapshot{}, "", ctx.Err()
+			}
+		}
+		return agy.Snapshot{FetchedAt: time.Now().UTC(), Groups: []agy.Group{}}, "mock-account", nil
+	})
+	svc := Service{Store: store, Client: client, Timeout: time.Second, Workers: 1}
+	ctx := context.Background()
+	first := make(chan Result, 1)
+	go func() { first <- svc.lookupSince(ctx, "alpha", true, time.Now().UTC()) }()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("first refresh did not start")
+	}
+	secondRequestedAt := time.Now().UTC()
+	second := make(chan Result, 1)
+	go func() { second <- svc.lookupSince(ctx, "alpha", true, secondRequestedAt) }()
+	close(release)
+
+	select {
+	case got := <-first:
+		if got.Status != Live {
+			t.Fatalf("first request status = %q, want live", got.Status)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("first refresh did not finish")
+	}
+	select {
+	case got := <-second:
+		if got.Status != Cached {
+			t.Fatalf("queued duplicate status = %q, want cached", got.Status)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("queued duplicate did not finish")
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("overlapping forced requests called the provider %d times, want 1", got)
+	}
+}
+
 func TestLookupFailureLifecycle(t *testing.T) {
 	for _, test := range []struct {
 		name       string
@@ -121,6 +174,21 @@ func TestLookupFailureLifecycle(t *testing.T) {
 				}
 				if got := svc.lookup(ctx, "alpha", false); got.Status != Cached || got.NeedsLogin {
 					t.Fatalf("verified sign-in did not clear reauthentication: %+v", got)
+				}
+			} else {
+				client.failure = nil
+				if err := svc.With(ctx, "alpha", func(p Profile) error {
+					state, err := p.Load()
+					if err != nil {
+						return err
+					}
+					state.RetryAfter = time.Time{}
+					return p.Save(state)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if got := svc.lookup(ctx, "alpha", true); got.Status != Live || got.Snapshot == nil || got.NeedsLogin {
+					t.Fatalf("recovered provider did not return to live quota: %+v", got)
 				}
 			}
 		})
@@ -266,21 +334,26 @@ func addTestSession(t testing.TB, svc Service, name string) {
 	}
 }
 
-func BenchmarkCachedQuery16Profiles(b *testing.B) {
-	store := newTestStore(b)
-	svc := Service{Store: store, Client: &testClient{identity: "mock-account"}, Timeout: time.Second, TTL: time.Hour, Workers: 2}
-	names := make([]string, 16)
-	for i := range names {
-		names[i] = fmt.Sprintf("profile-%d", i+1)
-		addTestSession(b, svc, names[i])
-	}
-	ctx := context.Background()
-	b.ReportAllocs()
-	for b.Loop() {
-		rows, err := svc.Query(ctx, names, false)
-		if err != nil || len(rows) != len(names) || rows[len(rows)-1].Status != Cached {
-			b.Fatal("benchmark failed to load its cached profiles")
-		}
+func BenchmarkCachedQueryProfileScales(b *testing.B) {
+	for _, count := range []int{1, 5, 10, 20, 50, 100, 500} {
+		b.Run(fmt.Sprintf("%d", count), func(b *testing.B) {
+			store := newTestStore(b)
+			svc := Service{Store: store, Client: &testClient{identity: "mock-account"}, Timeout: time.Second, TTL: time.Hour, Workers: 2}
+			names := make([]string, count)
+			for i := range names {
+				names[i] = fmt.Sprintf("profile-%d", i+1)
+				addTestSession(b, svc, names[i])
+			}
+			ctx := context.Background()
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				rows, err := svc.Query(ctx, names, false)
+				if err != nil || len(rows) != len(names) || rows[len(rows)-1].Status != Cached {
+					b.Fatal("benchmark failed to load its cached profiles")
+				}
+			}
+		})
 	}
 }
 

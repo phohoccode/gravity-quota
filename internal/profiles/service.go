@@ -203,6 +203,10 @@ func (s Service) fetch(ctx context.Context, p Profile, state *State) (Result, er
 }
 
 func (s Service) lookup(parent context.Context, name string, force bool) Result {
+	return s.lookupSince(parent, name, force, time.Now().UTC())
+}
+
+func (s Service) lookupSince(parent context.Context, name string, force bool, requestedAt time.Time) Result {
 	ctx, cancel := context.WithTimeout(parent, s.Timeout)
 	defer cancel()
 	result := Result{Name: name, Status: Unavailable}
@@ -229,6 +233,13 @@ func (s Service) lookup(parent context.Context, name string, force bool) Result 
 		now := time.Now().UTC()
 		trusted := stamp == state.SessionStamp && state.Snapshot != nil
 		if trusted && !force && !now.Before(state.Snapshot.FetchedAt) && now.Sub(state.Snapshot.FetchedAt) < s.TTL && state.LastError == "" {
+			result = Result{Name: name, Status: Cached, Snapshot: state.Snapshot}
+			return nil
+		}
+		// A forced request queued behind another refresh should reuse the
+		// snapshot produced after that request began instead of hitting agy again.
+		if trusted && force && !state.Snapshot.FetchedAt.Before(requestedAt) &&
+			!now.Before(state.Snapshot.FetchedAt) && state.LastError == "" {
 			result = Result{Name: name, Status: Cached, Snapshot: state.Snapshot}
 			return nil
 		}

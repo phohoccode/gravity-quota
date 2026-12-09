@@ -20,5 +20,5 @@
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  Ready                                                           Live  07:00:00
- / Find   R Refresh   A Add   L Sign in   N Rename   D Remove   S Settings
- O Overview   Tab Focus   ? Help   Q Quit
+ / Find   R Refresh Account   Shift+R Refresh All   A Add   L Sign in
+ N Rename   D Remove   S Settings   O Overview   Tab Focus   ? Help   Q Quit

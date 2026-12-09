@@ -2,6 +2,7 @@ package profiles
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,6 +30,7 @@ type Profile struct {
 }
 
 type State struct {
+	ID           string        `json:"id,omitempty"`
 	Binding      string        `json:"binding,omitempty"`
 	SessionStamp string        `json:"session_stamp,omitempty"`
 	Snapshot     *agy.Snapshot `json:"snapshot,omitempty"`
@@ -112,19 +114,23 @@ func (s Store) List(ctx context.Context) ([]string, error) {
 }
 
 type DashboardSettings struct {
-	Interval   time.Duration
-	ASCII      bool
-	Monochrome bool
+	Mode        string
+	SkipInitial bool
+	Interval    time.Duration
+	ASCII       bool
+	Monochrome  bool
 }
 
 type dashboardSettingsFile struct {
+	Mode            string `json:"refresh_mode,omitempty"`
+	SkipInitial     bool   `json:"skip_initial_refresh,omitempty"`
 	RefreshInterval string `json:"refresh_interval"`
 	ASCII           bool   `json:"ascii,omitempty"`
 	Monochrome      bool   `json:"monochrome,omitempty"`
 }
 
 func (s Store) LoadDashboardSettings(ctx context.Context) (DashboardSettings, error) {
-	defaults := DashboardSettings{Interval: DefaultRefreshInterval}
+	defaults := DashboardSettings{Interval: DefaultRefreshInterval, Mode: "adaptive"}
 	unlock, err := s.lockMigration(ctx)
 	if err != nil {
 		return defaults, err
@@ -134,6 +140,7 @@ func (s Store) LoadDashboardSettings(ctx context.Context) (DashboardSettings, er
 	var settings dashboardSettingsFile
 	err = readPrivateJSON(path, &settings)
 	if errors.Is(err, os.ErrNotExist) {
+		settings.Mode = "adaptive"
 		settings.RefreshInterval = DefaultRefreshInterval.String()
 		return defaults, writePrivateJSON(path, settings)
 	}
@@ -144,11 +151,21 @@ func (s Store) LoadDashboardSettings(ctx context.Context) (DashboardSettings, er
 	if err != nil || interval < 5*time.Second {
 		return defaults, errors.New("dashboard refresh interval is invalid")
 	}
-	return DashboardSettings{Interval: interval, ASCII: settings.ASCII, Monochrome: settings.Monochrome}, nil
+	if settings.Mode == "" {
+		settings.Mode = "fixed"
+	}
+	if !validRefreshMode(settings.Mode) {
+		return defaults, errors.New("dashboard refresh mode is invalid")
+	}
+	return DashboardSettings{Mode: settings.Mode, SkipInitial: settings.SkipInitial, Interval: interval, ASCII: settings.ASCII, Monochrome: settings.Monochrome}, nil
+}
+
+func validRefreshMode(mode string) bool {
+	return mode == "" || mode == "adaptive" || mode == "fixed" || mode == "manual"
 }
 
 func (s Store) SaveDashboardSettings(ctx context.Context, settings DashboardSettings) error {
-	if settings.Interval < 5*time.Second {
+	if settings.Interval < 5*time.Second || !validRefreshMode(settings.Mode) {
 		return errors.New("dashboard refresh interval is invalid")
 	}
 	unlock, err := s.lockMigration(ctx)
@@ -157,6 +174,7 @@ func (s Store) SaveDashboardSettings(ctx context.Context, settings DashboardSett
 	}
 	defer unlock()
 	return writePrivateJSON(filepath.Join(s.Root, "dashboard.json"), dashboardSettingsFile{
+		Mode: settings.Mode, SkipInitial: settings.SkipInitial,
 		RefreshInterval: settings.Interval.String(), ASCII: settings.ASCII, Monochrome: settings.Monochrome,
 	})
 }
@@ -322,6 +340,12 @@ func (p Profile) Load() (State, error) {
 	}
 	if state.Snapshot != nil && state.Binding == "" {
 		return State{}, errors.New("unbound cached quota")
+	}
+	if state.ID == "" {
+		state.ID = rand.Text()
+		if err := p.Save(state); err != nil {
+			return State{}, err
+		}
 	}
 	return state, nil
 }

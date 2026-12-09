@@ -140,17 +140,19 @@ func (m manager) status(t theme, width int) string {
 		left = "Ready"
 	}
 	if selected {
-		dataStatus, style := statusLabel(t, row)
+		dataStatus, style := m.rowStatus(t, row)
 		right = style.Render(dataStatus)
 		if row.Snapshot != nil {
 			right += "  " + t.muted.Render(row.Snapshot.FetchedAt.Local().Format("15:04:05"))
 		}
 	}
-	if width >= 98 && !m.nextRefresh.IsZero() && m.ready() && m.busy == "" {
+	if width >= 98 && selected && m.schedule != nil && m.ready() && m.busy == "" {
 		if right != "" {
 			right += "  " + t.muted.Render(t.glyph("│", "|")) + "  "
 		}
-		right += t.muted.Render("Next refresh " + m.nextRefresh.Local().Format("15:04:05"))
+		if p := m.schedule.Profiles[resultID(row)]; p != nil && m.preferences.Mode != "manual" && !row.NeedsLogin {
+			right += t.muted.Render("Next refresh " + p.NextRefreshAt.Local().Format("15:04:05"))
+		}
 	}
 	return splitLine(left, right, width, t.glyph("…", "..."))
 }
@@ -220,7 +222,7 @@ func (m manager) sidebarRows(t theme, rect area) []string {
 	}
 	for _, i := range visible {
 		row := m.rows[i]
-		label, style := statusLabel(t, row)
+		label, style := m.rowStatus(t, row)
 		if row.NeedsLogin {
 			label, style = "Sign in", t.warning
 		}
@@ -237,6 +239,10 @@ func (m manager) sidebarRows(t theme, rect area) []string {
 
 func statusLabel(t theme, row profiles.Result) (string, lipgloss.Style) {
 	switch {
+	case row.NeedsLogin:
+		return "Need Sign-in", t.warning
+	case row.Error == agy.ErrRateLimited.Error():
+		return "Rate Limited", t.warning
 	case row.Status == profiles.Live:
 		return "Live", t.success
 	case row.Status == profiles.Cached:
@@ -321,7 +327,11 @@ func (m manager) dialog(t theme) (string, []string) {
 		if m.draft.Monochrome {
 			color = "Monochrome"
 		}
-		settings := []string{"Automatic refresh    " + m.draft.Interval.String(), "Terminal characters  " + glyphs, "Color mode           " + color}
+		initial := "On"
+		if m.draft.SkipInitial {
+			initial = "Off"
+		}
+		settings := []string{"Automatic refresh    " + refreshModeLabel(m.draft.Mode), "Fixed interval       " + m.draft.Interval.String(), "Initial refresh      " + initial, "Terminal characters  " + glyphs, "Color mode           " + color}
 		for i, line := range settings {
 			if i == m.settingIndex {
 				body = append(body, t.selected.Render(pad(t.glyph("▌ ", "> ")+line, 38)))
@@ -337,7 +347,8 @@ func (m manager) dialog(t theme) (string, []string) {
 			"Page Up/Down   Scroll quota details",
 			"/              Find an account",
 			"O              Open all accounts overview",
-			"R              Refresh quota",
+			"R              Refresh selected account",
+			"Shift+R        Refresh all accounts",
 			"Q              Quit"}
 		if !m.watchOnly {
 			body = append(body, "A / L          Add an account or sign in",

@@ -40,6 +40,18 @@ type signInEvent struct {
 }
 
 func (m manager) startSignIn() (manager, tea.Cmd) {
+	if m.schedule != nil {
+		for _, p := range m.schedule.Profiles {
+			if p.Name == m.target {
+				p.Generation++
+				if p.Cancel != nil {
+					p.Cancel()
+				}
+				p.InProgress = false
+				p.Pending = -1
+			}
+		}
+	}
 	ctx, cancel := context.WithTimeout(m.ctx, 10*time.Minute)
 	events := make(chan signInEvent, 3)
 	m.auth = authentication{phase: authenticating, ctx: ctx, cancel: cancel, events: events, focus: captureTerminalFocus()}
@@ -80,7 +92,6 @@ func (m manager) updateSignIn(event signInEvent) (manager, tea.Cmd) {
 	focus := m.auth.focus
 	m.auth = authentication{phase: event.phase}
 	m.panel, m.busy = accounts, ""
-	m.nextRefresh = time.Now().Add(m.preferences.Interval)
 	var restore tea.Cmd
 	if focus != nil {
 		restore = func() tea.Msg { focus(); return nil }
@@ -90,6 +101,15 @@ func (m manager) updateSignIn(event signInEvent) (manager, tea.Cmd) {
 		return m, restore
 	}
 	result := event.result
+	if m.schedule != nil {
+		for _, p := range m.schedule.Profiles {
+			if p.Name == result.Name {
+				p.Result = result
+				p.LastAttemptAt = m.now
+				p.NextRefreshAt = m.now.Add(p.Interval)
+			}
+		}
+	}
 	m.rows = slices.Clone(m.rows)
 	for i := range m.rows {
 		if m.rows[i].Name == result.Name {

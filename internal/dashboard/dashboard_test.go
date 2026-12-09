@@ -151,17 +151,28 @@ func TestCountdownRefreshAndFallback(t *testing.T) {
 	m := testManager()
 	m.watchOnly = true
 	m, _ = m.update(loaded{results: m.rows, at: m.now})
+	m.syncSchedule()
+	for _, p := range m.schedule.Profiles {
+		p.Pending = -1
+		p.LastAttemptAt = m.now
+	}
 	m, _ = m.update(tick(m.now.Add(time.Second)))
 	if m.busy != "" || !strings.Contains(m.View(), "29s") {
 		t.Fatal("countdown tick did not update independently of quota")
 	}
-	m, _ = m.update(tick(m.nextRefresh))
-	if m.busy != "Refreshing quota" {
+	m.now = m.now.Add(31 * time.Second)
+	_ = m.dispatch()
+	if m.schedule.Active != 2 {
 		t.Fatal("scheduled refresh did not start")
 	}
 	m, _ = m.update(loaded{results: m.rows, at: m.now})
+	for _, p := range m.schedule.Profiles {
+		if p.InProgress {
+			m.schedule.complete(refreshed{Request: refreshRequest{ID: p.ID, At: m.now}, Result: p.Result, At: m.now})
+		}
+	}
 	m, _ = m.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
-	if m.busy != "Refreshing quota" {
+	if m.schedule.Active == 0 {
 		t.Fatal("manual refresh did not start")
 	}
 	m.preferences.ASCII = true

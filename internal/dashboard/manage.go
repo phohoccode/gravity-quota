@@ -39,6 +39,7 @@ func Watch(ctx context.Context, svc profiles.Service, names []string, interval t
 	m := newManager(ManagementOptions{Version: version})
 	m.svc, m.names, m.providerVersion = svc, names, providerVersion
 	m.preferences.Interval = interval
+	m.preferences.Mode = "fixed"
 	m.watchOnly, m.busy = true, "Loading quota"
 	return runManager(ctx, m)
 }
@@ -56,14 +57,14 @@ func runManager(ctx context.Context, m manager) error {
 	}
 	m.renderer.SetColorProfile(profile)
 	ctx, cancel := context.WithCancel(ctx)
-	m.ctx, m.jobs = ctx, new(sync.Mutex)
+	m.ctx, m.jobs = ctx, new(sync.RWMutex)
 	defer func() {
 		cancel()
 		m.jobs.Lock()
 		//lint:ignore SA2001 This lock barrier waits for the active worker before leaving the TUI.
 		m.jobs.Unlock()
 	}()
-	_, err = tea.NewProgram(m, tea.WithOutput(os.Stdout), tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithContext(ctx)).Run()
+	_, err = tea.NewProgram(m, tea.WithOutput(os.Stdout), tea.WithAltScreen(), tea.WithReportFocus(), tea.WithMouseCellMotion(), tea.WithContext(ctx)).Run()
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -85,32 +86,33 @@ const (
 )
 
 type manager struct {
-	ctx                          context.Context
-	jobs                         *sync.Mutex
-	options                      ManagementOptions
-	svc                          profiles.Service
-	names                        []string
-	watchOnly                    bool
-	providerVersion              string
-	storageErr, dependencyErr    error
-	panel                        panel
-	busy, issue, notice, target  string
-	rows                         []profiles.Result
-	selected, quotaOffset        int
-	search, input                textinput.Model
-	searching                    bool
-	quotaFocus                   bool
-	renderer                     *lipgloss.Renderer
-	monochrome                   *lipgloss.Renderer
-	plainTerminal                bool
-	spinner                      spinner.Model
-	preferences, draft           profiles.DashboardSettings
-	settingIndex                 int
-	confirmation                 *huh.Confirm
-	auth                         authentication
-	overviewOffset               int
-	now, nextRefresh, nextManual time.Time
-	width, height                int
+	ctx                         context.Context
+	jobs                        *sync.RWMutex
+	schedule                    *scheduler
+	options                     ManagementOptions
+	svc                         profiles.Service
+	names                       []string
+	watchOnly                   bool
+	providerVersion             string
+	storageErr, dependencyErr   error
+	panel                       panel
+	busy, issue, notice, target string
+	rows                        []profiles.Result
+	selected, quotaOffset       int
+	search, input               textinput.Model
+	searching                   bool
+	quotaFocus                  bool
+	renderer                    *lipgloss.Renderer
+	monochrome                  *lipgloss.Renderer
+	plainTerminal               bool
+	spinner                     spinner.Model
+	preferences, draft          profiles.DashboardSettings
+	settingIndex                int
+	confirmation                *huh.Confirm
+	auth                        authentication
+	overviewOffset              int
+	now                         time.Time
+	width, height               int
 }
 
 func newManager(options ManagementOptions) manager {
@@ -133,7 +135,7 @@ func newManager(options ManagementOptions) manager {
 		options: options, renderer: r, monochrome: monochrome, plainTerminal: asciiTerminal(),
 		spinner: spinner.New(spinner.WithSpinner(spinner.Spinner{Frames: []string{"|", "/", "-", "\\"}, FPS: time.Second / 8})),
 		input:   input, search: search, selected: -1, now: time.Now(),
-		preferences: profiles.DashboardSettings{Interval: profiles.DefaultRefreshInterval},
+		preferences: profiles.DashboardSettings{Interval: profiles.DefaultRefreshInterval, Mode: "adaptive"},
 	}
 }
 
@@ -146,6 +148,7 @@ type loaded struct {
 }
 
 type setupResult struct {
+	rows                                 []profiles.Result
 	store                                profiles.Store
 	client                               agy.Client
 	version                              string
@@ -157,15 +160,27 @@ type setupResult struct {
 type installResult struct{ err error }
 type preferencesSaved struct{ err error }
 type accountChange struct {
-	form panel
-	name string
-	err  error
+	result profiles.Result
+	form   panel
+	name   string
+	err    error
 }
 
 func (m manager) Init() tea.Cmd {
 	load := m.setup()
 	if m.watchOnly {
-		load = m.refresh(false)
+		load = m.job(0, func(ctx context.Context) tea.Msg {
+			names := m.names
+			var err error
+			if len(names) == 0 {
+				names, err = m.svc.List(ctx)
+			}
+			if err != nil {
+				return loaded{err: err}
+			}
+			rows, err := m.svc.CachedResults(ctx, names)
+			return loaded{results: rows, err: err, at: time.Now()}
+		})
 	}
 	return tea.Batch(load, m.clock(), m.spinner.Tick, tea.SetWindowTitle(dashboardTitle))
 }
@@ -195,6 +210,8 @@ func (m manager) setup() tea.Cmd {
 		}
 		if result.storageErr == nil {
 			result.preferences, result.configErr = result.store.LoadDashboardSettings(ctx)
+			svc := profiles.Service{Store: result.store, TTL: m.options.TTL}
+			result.rows, result.storageErr = svc.CachedResults(ctx, result.names)
 			result.client, result.version, result.dependencyErr = agy.Ready(ctx, m.options.Binary)
 		}
 		return result
@@ -205,14 +222,19 @@ func (m manager) clock() tea.Cmd {
 	return tea.Tick(time.Second, func(now time.Time) tea.Msg { return tick(now) })
 }
 
-func (m manager) refresh(force bool) tea.Cmd {
-	return m.job(0, func(ctx context.Context) tea.Msg {
-		rows, err := m.svc.Query(ctx, m.names, force)
-		return loaded{results: rows, err: err, at: time.Now()}
-	})
-}
-
 func (m manager) change(form panel, name string) tea.Cmd {
+	if m.schedule != nil {
+		for _, p := range m.schedule.Profiles {
+			if p.Name == m.target || (form == removePrompt && p.Name == name) {
+				p.Generation++
+				if p.Cancel != nil {
+					p.Cancel()
+				}
+				p.InProgress = false
+				p.Pending = -1
+			}
+		}
+	}
 	return m.job(m.options.Timeout, func(ctx context.Context) tea.Msg {
 		var err error
 		switch form {
@@ -223,7 +245,15 @@ func (m manager) change(form panel, name string) tea.Cmd {
 		case removePrompt:
 			err = m.svc.Remove(ctx, name)
 		}
-		return accountChange{form: form, name: name, err: err}
+		var row profiles.Result
+		if err == nil && form != removePrompt {
+			var rows []profiles.Result
+			rows, err = m.svc.CachedResults(ctx, []string{name})
+			if len(rows) > 0 {
+				row = rows[0]
+			}
+		}
+		return accountChange{form: form, name: name, err: err, result: row}
 	})
 }
 
@@ -267,6 +297,10 @@ func (m *manager) selectName(name string) {
 
 func (m manager) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
+	switch msg.(type) {
+	case tick, tea.KeyMsg, tea.MouseMsg, tea.FocusMsg, tea.BlurMsg, setupResult, loaded, refreshed, accountChange, preferencesSaved, signInEvent:
+		cmd = tea.Batch(cmd, next.dispatch())
+	}
 	if m.busy == "" && next.busy != "" {
 		cmd = tea.Batch(cmd, next.spinner.Tick)
 	}
@@ -275,6 +309,34 @@ func (m manager) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m manager) update(msg tea.Msg) (manager, tea.Cmd) {
 	switch msg := msg.(type) {
+	case tea.FocusMsg:
+		m.syncSchedule()
+		wasUnfocused := m.schedule.Unfocused
+		m.schedule.Unfocused = false
+		if wasUnfocused && m.preferences.Mode == "adaptive" {
+			if r, ok := m.account(); ok {
+				p := m.schedule.Profiles[resultID(r)]
+				if p != nil && !p.InProgress && m.now.Sub(p.lastSuccess()) >= 30*time.Second {
+					p.NextRefreshAt = m.now
+					p.Pending = 2
+					p.QueuedAt = m.now
+				}
+			}
+		}
+	case tea.BlurMsg:
+		m.syncSchedule()
+		m.schedule.Unfocused = true
+	case refreshed:
+		if m.schedule != nil && m.schedule.complete(msg) {
+			p := m.schedule.Profiles[msg.Request.ID]
+			m.rows = slices.Clone(m.rows)
+			for i, r := range m.rows {
+				if resultID(r) == p.ID {
+					m.rows[i] = p.Result
+					break
+				}
+			}
+		}
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.sizeInputs()
@@ -290,10 +352,6 @@ func (m manager) update(msg tea.Msg) (manager, tea.Cmd) {
 		}
 	case tick:
 		m.now = time.Time(msg)
-		if m.panel == accounts && m.busy == "" && m.ready() && (len(m.rows) > 0 || m.watchOnly) && !m.now.Before(m.nextRefresh) {
-			m.busy = "Refreshing quota"
-			return m, tea.Batch(m.clock(), m.refresh(false))
-		}
 		return m, m.clock()
 	case setupResult:
 		previous, _ := m.account()
@@ -306,15 +364,9 @@ func (m manager) update(msg tea.Msg) (manager, tea.Cmd) {
 			m.notice = "Using default preferences. Open Settings to save them."
 		}
 		m.rows = make([]profiles.Result, 0, len(msg.names))
-		for _, name := range msg.names {
-			m.rows = append(m.rows, profiles.Result{Name: name})
-		}
+		m.rows = msg.rows
 		m.selectName(previous.Name)
 		m.busy = ""
-		if m.ready() && len(m.rows) > 0 {
-			m.busy = "Loading quota"
-			return m, m.refresh(false)
-		}
 	case installResult:
 		m.busy = ""
 		if msg.err != nil {
@@ -325,7 +377,6 @@ func (m manager) update(msg tea.Msg) (manager, tea.Cmd) {
 		}
 	case loaded:
 		m.busy = ""
-		m.nextRefresh = msg.at.Add(m.preferences.Interval)
 		if msg.err != nil {
 			m.issue = "Quota could not be loaded. Press R to try again."
 		} else {
@@ -343,7 +394,12 @@ func (m manager) update(msg tea.Msg) (manager, tea.Cmd) {
 			m.issue = "Preferences could not be saved. Try again or press Esc to go back."
 		} else {
 			m.preferences, m.panel, m.notice = m.draft, accounts, "Preferences saved."
-			m.nextRefresh = m.now.Add(m.preferences.Interval)
+			if m.schedule != nil {
+				for _, p := range m.schedule.Profiles {
+					p.Pending = -1
+					p.NextRefreshAt = m.now.Add(m.preferences.Interval)
+				}
+			}
 		}
 	default:
 		return m.updateInput(msg)
@@ -368,7 +424,11 @@ func (m manager) changed(msg accountChange) (manager, tea.Cmd) {
 	m.rows = slices.Clone(m.rows)
 	switch msg.form {
 	case addForm:
-		m.rows = append(m.rows, profiles.Result{Name: msg.name, Status: profiles.Unavailable, NeedsLogin: true})
+		row := msg.result
+		if row.Name == "" {
+			row = profiles.Result{Name: msg.name, Status: profiles.Unavailable, NeedsLogin: true}
+		}
+		m.rows = append(m.rows, row)
 		m.sortProfiles()
 		m.search.SetValue("")
 		m.selectName(msg.name)
@@ -385,8 +445,7 @@ func (m manager) changed(msg accountChange) (manager, tea.Cmd) {
 		m.selectName("")
 		m.notice = "Account removed."
 	}
-	m.busy = "Refreshing quota"
-	return m, m.refresh(false)
+	return m, nil
 }
 
 func (m *manager) sortProfiles() {

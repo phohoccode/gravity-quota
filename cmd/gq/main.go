@@ -57,7 +57,7 @@ func rootCommand() *cobra.Command {
 	flags.StringVar(&cfg.binary, "agy", "", "Absolute path to the official Antigravity CLI")
 	flags.StringVar(&cfg.root, "data-dir", "", "Private profile directory (default: %LOCALAPPDATA%\\GravityQuota)")
 	flags.DurationVar(&cfg.timeout, "timeout", 30*time.Second, "Timeout per quota request")
-	flags.DurationVar(&cfg.ttl, "cache-ttl", 45*time.Second, "Maximum age for a cache hit")
+	flags.DurationVar(&cfg.ttl, "cache-ttl", 15*time.Second, "Maximum age for a cache hit")
 	flags.IntVar(&cfg.workers, "concurrency", 2, "Maximum simultaneous requests per gq process")
 	probe := &cobra.Command{
 		Use:   "probe",

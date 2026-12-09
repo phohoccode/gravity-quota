@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"sync"
@@ -32,9 +33,19 @@ type Service struct {
 	Timeout time.Duration
 	TTL     time.Duration
 	Workers int
+	Now     func() time.Time
+}
+
+func (s Service) now() time.Time {
+	if s.Now != nil {
+		return s.Now().UTC()
+	}
+	return time.Now().UTC()
 }
 
 type Result struct {
+	ID         string        `json:"-"`
+	Failures   int           `json:"-"`
 	Name       string        `json:"profile"`
 	Status     string        `json:"status"`
 	Snapshot   *agy.Snapshot `json:"quota,omitempty"`
@@ -133,12 +144,14 @@ func (s Service) SignIn(ctx context.Context, name string, progress func(SignInPh
 			}
 		}
 		state = State{
+			ID:      state.ID,
 			Binding: identity, SessionStamp: newStamp, Snapshot: result.Snapshot, LastError: result.Error,
 			ImportedFrom: state.ImportedFrom, MigrationID: state.MigrationID,
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		result.ID = state.ID
 		return commitSignIn(p, stage, stamp, backup, state)
 	})
 	return result, err
@@ -193,6 +206,7 @@ func (s Service) fetch(ctx context.Context, p Profile, state *State) (Result, er
 		return Result{}, agy.ErrIsolation
 	}
 	*state = State{
+		ID:      state.ID,
 		Binding: identity, SessionStamp: stamp, Snapshot: &snapshot,
 		ImportedFrom: state.ImportedFrom, MigrationID: state.MigrationID,
 	}
@@ -203,10 +217,19 @@ func (s Service) fetch(ctx context.Context, p Profile, state *State) (Result, er
 }
 
 func (s Service) lookup(parent context.Context, name string, force bool) Result {
-	return s.lookupSince(parent, name, force, time.Now().UTC())
+	return s.lookupSince(parent, name, force, s.now())
 }
 
 func (s Service) lookupSince(parent context.Context, name string, force bool, requestedAt time.Time) Result {
+	return s.lookupExpected(parent, name, "", force, requestedAt)
+}
+
+// QueryProfile binds queued work to a stable profile identity, including across renames.
+func (s Service) QueryProfile(ctx context.Context, name, id string, force bool) Result {
+	return s.lookupExpected(ctx, name, id, force, s.now())
+}
+
+func (s Service) lookupExpected(parent context.Context, name, expectedID string, force bool, requestedAt time.Time) Result {
 	ctx, cancel := context.WithTimeout(parent, s.Timeout)
 	defer cancel()
 	result := Result{Name: name, Status: Unavailable}
@@ -214,6 +237,10 @@ func (s Service) lookupSince(parent context.Context, name string, force bool, re
 		state, err := p.Load()
 		if err != nil {
 			return err
+		}
+		defer func() { result.ID = state.ID; result.Failures = state.Failures }()
+		if expectedID != "" && state.ID != expectedID {
+			return errors.New("profile was replaced")
 		}
 		stamp, err := p.CheckSession()
 		if err != nil {
@@ -230,7 +257,7 @@ func (s Service) lookupSince(parent context.Context, name string, force bool, re
 			}
 			return agy.ErrAuthentication
 		}
-		now := time.Now().UTC()
+		now := s.now()
 		trusted := stamp == state.SessionStamp && state.Snapshot != nil
 		if trusted && !force && !now.Before(state.Snapshot.FetchedAt) && now.Sub(state.Snapshot.FetchedAt) < s.TTL && state.LastError == "" {
 			result = Result{Name: name, Status: Cached, Snapshot: state.Snapshot}
@@ -259,6 +286,7 @@ func (s Service) lookupSince(parent context.Context, name string, force bool, re
 		if errors.Is(err, agy.ErrAuthentication) || errors.Is(err, ErrAccountChanged) {
 			result.NeedsLogin = true
 			return errors.Join(err, stampErr, p.Save(State{
+				ID:      state.ID,
 				Binding: state.Binding, SessionStamp: stampAfter, LastError: err.Error(), NeedsLogin: true, ImportedFrom: state.ImportedFrom,
 			}))
 		}
@@ -269,7 +297,11 @@ func (s Service) lookupSince(parent context.Context, name string, force bool, re
 		state.SessionStamp = stampAfter
 		state.NeedsLogin = false
 		state.Failures = min(max(0, state.Failures)+1, 8)
-		state.RetryAfter = time.Now().UTC().Add(retryDelay(state.Failures))
+		delay := retryDelay(state.Failures)
+		if bound := min(delay/10, 5*time.Minute-delay); bound > 0 {
+			delay += time.Duration(rand.Int64N(int64(bound)))
+		}
+		state.RetryAfter = s.now().Add(delay)
 		state.LastError = err.Error()
 		if saveErr := p.Save(state); saveErr != nil {
 			return errors.Join(err, saveErr)

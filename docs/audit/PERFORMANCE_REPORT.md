@@ -1,5 +1,13 @@
 # GravityQuota — Performance Report
 
+## Refresh scheduler update — 2026-12-10
+
+Dashboard mới dùng Adaptive selected 30s/background 120s (jitter cộng tối đa 5%), cache TTL 15s và manual cooldown riêng từng profile 10s. Cấu hình interval cũ được giữ thành Fixed Interval. [Báo cáo scheduler](REFRESH_SCHEDULER.md) ghi workload, entry points, state và cách tái tạo phép đo.
+
+Fake clock 1 giờ/6 profile: Fixed 15s/30s/60s/300s đo được 1350/684/346/66 mock provider calls; Adaptive 259 so với baseline lý thuyết 270. Initial calls không tính; jitter dương và tick 1s giải thích chênh lệch. Không đồng nhất số này với HTTP requests. Harness kiểm tra đủ 1/6/20/50/100/500 profile.
+
+Scheduler due-check 500 profile: 70.41µs/tick, 12KB/tick. Render với scheduler 500 profile tại 120×40: 1.247ms/frame, 165,227 B/frame (`-benchtime=200ms`, Go 1.27.5, i5-11400H, Windows amd64). Đây là số đo mock ngắn; chưa có soak mới nhiều giờ hoặc OS Sleep/Resume thật. Các phần bên dưới giữ bằng chứng audit trước thay đổi này.
+
 **Ngày:** 2026-12-09 · **Môi trường:** Windows 11 Home Single Language build 26300, amd64; Go 1.27.5; Intel Core i5-11400H @ 2.70 GHz. Benchmarks sử dụng mock quota/cache cục bộ, không tạo hàng trăm account và không gửi stress traffic đến Google.
 
 ## Kết quả đo

@@ -18,8 +18,24 @@ func (m manager) quotaRows(t theme, grid quotaGrid) []string {
 	if !ok {
 		return []string{t.muted.Render("No matching accounts. Clear the filter to see your accounts.")}
 	}
-	label, style := statusLabel(t, result)
+	label, style := m.rowStatus(t, result)
+	if m.schedule != nil {
+		if p := m.schedule.Profiles[resultID(result)]; p != nil && p.InProgress {
+			label, style = "Refreshing", t.info
+		}
+	}
 	rows := []string{splitLine(t.strong.Render(result.Name), style.Render(label), grid.width, t.glyph("…", "..."))}
+	if m.schedule != nil {
+		updated, next := "—", "Paused"
+		if result.Snapshot != nil {
+			updated = result.Snapshot.FetchedAt.Local().Format("15:04:05")
+		}
+		if p := m.schedule.Profiles[resultID(result)]; p != nil && !result.NeedsLogin && m.preferences.Mode != "manual" {
+			next = p.NextRefreshAt.Local().Format("15:04:05")
+		}
+		mode := refreshModeLabel(m.preferences.Mode)
+		rows = append(rows, t.muted.Render(fit("Last updated "+updated+"   Next refresh "+next, grid.width, "...")), t.muted.Render("Refresh mode "+mode+"   Status "+label))
+	}
 	if result.NeedsLogin {
 		instruction := "Press L to open Antigravity."
 		if m.watchOnly {

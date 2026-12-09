@@ -157,9 +157,12 @@ func (m manager) bindings() []binding {
 	if len(m.rows) == 0 && !m.watchOnly {
 		return []binding{enter("Add account"), action('s', "Settings"), help, quit}
 	}
-	refresh := action('r', "Refresh")
+	refresh := action('r', "Refresh Account")
 	refresh.disabled = m.busy != ""
-	items := []binding{action('/', "Find"), refresh}
+	all := action('R', "Refresh All")
+	all.caption = "Shift+R"
+	all.disabled = refresh.disabled
+	items := []binding{action('/', "Find"), refresh, all}
 	if !m.watchOnly {
 		_, selected := m.account()
 		for _, b := range []binding{action('a', "Add"), action('l', "Sign in"), action('n', "Rename"), action('d', "Remove")} {

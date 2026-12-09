@@ -99,10 +99,8 @@ func (m manager) key(key tea.KeyMsg) (manager, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if name == "r" && (len(m.rows) > 0 || m.watchOnly) && !m.now.Before(m.nextManual) {
-		m.busy, m.issue, m.notice = "Refreshing quota", "", ""
-		m.nextManual = m.now.Add(5 * time.Second)
-		return m, m.refresh(true)
+	if (name == "r" || name == "R") && len(m.rows) > 0 {
+		return m.manualRefresh(name == "R")
 	}
 	if m.watchOnly {
 		return m, nil
@@ -179,14 +177,24 @@ func (m manager) dialogKey(key string) (manager, tea.Cmd) {
 	case settingsPanel:
 		switch key {
 		case "up", "shift+tab":
-			m.settingIndex = (m.settingIndex + 2) % 3
+			m.settingIndex = (m.settingIndex + 4) % 5
 		case "down", "tab":
-			m.settingIndex = (m.settingIndex + 1) % 3
+			m.settingIndex = (m.settingIndex + 1) % 5
 		case "left", "right", " ":
 			switch m.settingIndex {
-			case 1:
-				m.draft.ASCII = !m.draft.ASCII
+			case 0:
+				modes := []string{"adaptive", "fixed", "manual"}
+				i := slices.Index(modes, m.draft.Mode)
+				step := 1
+				if key == "left" {
+					step = -1
+				}
+				m.draft.Mode = modes[(max(i, 0)+step+3)%3]
 			case 2:
+				m.draft.SkipInitial = !m.draft.SkipInitial
+			case 3:
+				m.draft.ASCII = !m.draft.ASCII
+			case 4:
 				m.draft.Monochrome = !m.draft.Monochrome
 			default:
 				m.cycleInterval(key == "left")
@@ -210,7 +218,7 @@ func (m manager) beginConfirmation(screen panel, label string) (manager, tea.Cmd
 }
 
 func (m *manager) cycleInterval(backwards bool) {
-	options := [...]time.Duration{15 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute}
+	options := [...]time.Duration{15 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute, 15 * time.Minute}
 	i := slices.Index(options[:], m.draft.Interval)
 	if i < 0 {
 		m.draft.Interval = profiles.DefaultRefreshInterval

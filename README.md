@@ -1,5 +1,16 @@
 # GravityQuota
 
+## Refresh quota
+
+- **R** (phím `r`): refresh account đang chọn. **Shift+R**: refresh toàn bộ account đã nạp, kể cả account bị bộ lọc ẩn.
+- **Settings → Automatic refresh**: Adaptive (mặc định cho cấu hình mới), Fixed Interval hoặc Manual Only. Fixed có 15s, 30s, 1m, 2m, 5m, 10m và 15m. Initial refresh có thể bật/tắt riêng.
+- Adaptive: selected 30s, background 120s, gần reset trong 2 phút 30s; khi nhận focus event mất focus từ terminal thì dùng 300s. Terminal không gửi focus event tiếp tục lịch bình thường. Jitter cộng tối đa 5% và tick 1 giây có thể làm lần gọi muộn hơn một chút.
+- Cache freshness mặc định 15s, manual cooldown 10s/account, concurrency mặc định 2. Manual refresh bỏ qua TTL nhưng vẫn tôn trọng backoff và trạng thái cần đăng nhập. Lỗi tạm thời giữ quota hợp lệ trước đó.
+- Last updated là lần provider trả quota thành công; Next refresh thuộc từng account. Countdown reset chỉ chạy cục bộ, không suy đoán quota đã trở về 100%.
+- Settings cũ chỉ có interval được đọc thành Fixed Interval, giữ nguyên interval đã lưu. `gq watch --interval` tiếp tục dùng fixed interval; `gq refresh <profile-name>` giữ cách dùng hiện tại.
+
+Các interval này là chính sách của GravityQuota, không phải mức tần suất được Google bảo đảm. Xem [báo cáo scheduler](docs/audit/REFRESH_SCHEDULER.md) để biết số đo mock và giới hạn kiểm chứng.
+
 GravityQuota (`gq`) là ứng dụng terminal trên Windows để theo dõi quota còn lại và thời điểm reset của nhiều tài khoản Google Antigravity. Dashboard gom hạn mức theo nhóm model và hiển thị trạng thái dữ liệu của từng profile. Antigravity CLI quản lý đăng nhập Google và phiên của từng tài khoản.
 
 ![Dashboard GravityQuota hiển thị danh sách tài khoản, thanh quota và giờ reset trong Windows Terminal](docs/assets/dashboard-windows-terminal.png)

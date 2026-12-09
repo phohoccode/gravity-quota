@@ -1,5 +1,17 @@
 # GravityQuota — Security Audit
 
+## Refresh scheduler update — 2026-12-10
+
+Phạm vi mới chỉ là lịch refresh, cache freshness và UI; không đổi runtime OAuth, provider command `agy usage --json`, executable lookup, PATH protection, profile isolation hoặc Windows ACL. Không chạy live Google trong lượt này.
+
+- Stable profile ID ngẫu nhiên lưu trong state bằng atomic private write hiện hữu, giữ qua rename/sign-in/fetch. Worker xác minh ID dưới profile lock trước khi gọi provider. ID chỉ là metadata nội bộ, không phải danh tính Google hay token.
+- Generation và context cancellation ngăn kết quả cũ được áp dụng sau re-auth/mutation. Hai worker refresh dùng read barrier; sign-in/mutation dùng write barrier; shutdown hủy context rồi chờ barrier.
+- Scheduler không gọi provider cho NeedsLogin; service tiếp tục kiểm tra session/binding và persisted backoff dưới lock. Manual không vượt auth/backoff. Transient failure không xóa snapshot cùng binding/session.
+- Không thêm HTTP client, token parsing, inference request, entitlement aggregation hoặc lớp retry thứ hai. Backoff vẫn do service sở hữu, có jitter dương nhưng không vượt 5 phút. Retry-After HTTP chưa được agy cung cấp nên không giả định có header.
+- Windows integration dùng mock profile/session fixtures để xác nhận concurrency=2 và cancellation; regression suite bao phủ isolation, cache, PATH lookup, lifecycle OAuth mock và subprocess cleanup. Không suy ra live OAuth hoặc zero-leak từ mock tests.
+
+Kết quả kiểm thử và lần handle test không ổn định được ghi trong [TEST_REPORT.md](TEST_REPORT.md); thiết kế/giới hạn trong [REFRESH_SCHEDULER.md](REFRESH_SCHEDULER.md). Các phần dưới là audit trước thay đổi scheduler.
+
 **Ngày:** 2026-12-09 · **Môi trường:** Windows 11 Home Single Language build 26300 amd64, Go 1.27.5, GravityQuota 0.2.0, agy 1.5.27 · **Công cụ:** govulncheck 1.10.0, Staticcheck 2026.2.2, Gitleaks 8.30.1 · **Trạng thái tổng:** không phát hiện CRITICAL/HIGH đang mở; còn một giới hạn MEDIUM về tín hiệu xác minh identity chưa được Google cam kết ổn định.
 
 ## Findings

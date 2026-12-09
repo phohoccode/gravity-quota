@@ -1,5 +1,31 @@
 # GravityQuota — Test Report
 
+## Adaptive refresh validation — 2026-12-10
+
+Windows amd64, Go 1.27.5. Các test quota/OAuth trong lượt này dùng mock; live tests không được cấu hình, không dùng Google accounts để stress. Các phần bên dưới giữ kết quả audit trước thay đổi scheduler.
+
+| Lệnh / phép thử | Kết quả của mã cuối |
+|---|---|
+| `go vet ./...` | PASS |
+| `go test -count=1 ./...` | PASS: cmd/gq 3.296s, agy 18.293s, dashboard 22.092s, profiles 3.496s |
+| `go test -shuffle=on -count=1 ./...` | PASS: cmd/gq 3.381s, agy 32.182s, dashboard 23.299s, profiles 3.565s |
+| `go test -race -count=1 ./...` | PASS với CGO_ENABLED=1 và LLVM portable: cmd/gq 5.204s, agy 38.914s, dashboard 168.447s, profiles 5.016s |
+| `go mod verify` | PASS: all modules verified |
+| `go mod tidy -diff` | PASS: không có diff |
+| `staticcheck ./...` | PASS; cảnh báo SA4006 ở fixture test mới đã được sửa trước lần chạy cuối |
+| `govulncheck ./...` | PASS: No vulnerabilities found |
+| Fake clock + mock calls/hour | PASS: 1/6/20/50/100/500 profiles, Fixed 15s/30s/60s/300s và Adaptive |
+| Windows scheduler worker integration | PASS: profile store thật với mock sessions; 2 worker cùng chạy, manual overlap không tạo thêm worker, shutdown hủy cả hai |
+| Build Windows amd64 + version | PASS: `scripts/build-windows.ps1`, CGO_ENABLED=0; `dist/gq.exe version` → gq 0.2.0 |
+
+Scheduler tests bao phủ selected/background, fixed/manual/initial, selected/all khi filter đang bật, cooldown, auth/backoff, jitter bound, priority/aging, reset verification và expired timestamp, focus policy, selection, rename/removal/generation, settings transitions, fake clock jumps/sleep-resume và cancellation. Profile tests kiểm tra TTL 15s với fake clock, cache timestamp, stable ID qua rename, replacement rejection, rate limit cache retention và forced request không vượt backoff. Bộ regression cũ tiếp tục kiểm tra timeout/network/auth, isolation, PATH protection, OAuth mock restoration, cache corruption, Job Object cleanup, handle/goroutine cleanup và alignment.
+
+**Lần thất bại được giữ lại:** một lượt full suite trước lượt cuối thất bại ở `TestRepeatedHungRequestsReleaseGoroutines`. Sau warm-up 153→159→159→159 handles, ba lô xác minh tăng 159→165→171→178, goroutine giữ 3, heap mỗi lô tăng dưới 14KB. Không thay code/tests của agy và không hạ assertion để bỏ qua lỗi này. Lượt full suite/shuffle chạy lại và hai lượt full race sau đó đều đạt. Đây vẫn là test handle nhạy với Windows runtime/môi trường; kết quả PASS sau đó không chứng minh zero-leak dài hạn. Lần race đầu chưa chạy do CGO tắt; đã cấu hình compiler và chạy lại thành công.
+
+**Chưa thực hiện trong lượt này:** live Google quota/OAuth, natural token renewal, OS sleep/resume hoặc system-clock mutation thật, xác minh mọi terminal focus protocol, soak mới nhiều giờ. Các ca tương ứng dùng fake clock/mock không được gọi là live PASS.
+
+SHA-256 binary 9,742,336 bytes: `38928874A58007197156C128B76C65B8FD5A01715D93BA8204D6721E857B0CF7`. Xem [REFRESH_SCHEDULER.md](REFRESH_SCHEDULER.md) cho frequency benchmark và thiết kế.
+
 **Ngày chạy:** 2026-12-09 · **OS/arch:** Windows 11 Home Single Language build 26300, amd64 · **Go:** 1.27.5 · **agy:** 1.5.27 · **Staticcheck:** 2026.2.2 · **govulncheck:** 1.10.0 · **Gitleaks:** 8.30.1. Các kết quả mock không thay thế các kiểm tra live được đánh dấu riêng.
 
 ## Automated checks

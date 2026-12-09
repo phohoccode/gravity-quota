@@ -1,5 +1,15 @@
 # Nghiên cứu quota và tách phiên Antigravity
 
+## Adaptive refresh — 2026-12-10
+
+Windows amd64, Go 1.27.5, GravityQuota 0.2.0. Thay lịch chung 5 phút bằng scheduler tập trung theo stable profile ID; Adaptive mới dùng selected 30s/background 120s/near-reset 30s/blur 300s, có jitter. Cấu hình cũ giữ Fixed Interval; thêm Manual Only và lựa chọn initial refresh. Cache TTL 15s, manual cooldown 10s/account, concurrency 2, persisted backoff 5s–5m tiếp tục do service sở hữu. Không thay runtime OAuth, isolation, ACL hoặc `agy usage --json`.
+
+Đã audit entry points setup/watch, tick, manual selected/all, focus, selection, completion, settings, rename/remove và sign-in; scheduler chung cũ đã được gỡ. [REFRESH_SCHEDULER.md](audit/REFRESH_SCHEDULER.md) ghi chính sách và trạng thái độc lập từng profile.
+
+MOCK: fake clock 1h/6 profiles đo Adaptive 259 calls/hour so với baseline 270; Fixed 15s/30s/60s/300s đo 1350/684/346/66. Initial calls loại khỏi phép đo; jitter/tick làm giảm tần suất. Kiểm tra scale 1/6/20/50/100/500 profile; không gọi Google để stress. Fake sleep/resume/clock jumps đạt, chưa thao tác OS thật. Windows profile-store integration kiểm tra worker concurrency/dedup/cancellation bằng mock session fixtures.
+
+Build Windows amd64 (không phải cross-compilation), `CGO_ENABLED=0`, `scripts/build-windows.ps1`, binary `dist/gq.exe`, 9,742,336 bytes, `gq 0.2.0`. SHA-256: `38928874A58007197156C128B76C65B8FD5A01715D93BA8204D6721E857B0CF7`. Không chạy live quota/OAuth trong lượt này. Test outcomes và lần handle test thất bại có trong [TEST_REPORT.md](audit/TEST_REPORT.md).
+
 ## Nguồn quota đã kiểm chứng
 
 Windows x64, NT `10.0.26300.0`, PowerShell `5.1.26100.10068`. Đọc, ghi và xóa tệp kiểm tra trong workspace thành công. Tải `agy` 1.5.27 và Go 1.27.5 vào thư mục tạm, xác minh SHA-512 của bản phát hành Antigravity và SHA-256 của Go. [Trình cài Windows của Google](https://antigravity.google/cli/install.ps1)

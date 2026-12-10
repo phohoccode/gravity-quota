@@ -14,6 +14,28 @@ Nhấn **F3** để mở About, **Esc** để quay lại. `gq version` và `gq -
 
 Nhấn **F4** để xem lịch sử cục bộ: Remaining quota, Observed decrease, Account comparison (tối đa 3) và Reset timeline. **Tab/Shift+Tab** chọn account/group/bucket/range/mode, **Left/Right** đổi lựa chọn, **1–6** đổi khoảng thời gian, **E** xuất CSV, **C** mở xác nhận clear, **S** mở Settings.
 
+Selector đang chọn có dấu **>**. Range hiển thị 1h/6h/24h/7d/30d/90d. Khi mới có ít observations, màn hình hiện tóm tắt và thanh quota thay vì biểu đồ gần trống. Khi đủ điểm, biểu đồ có lưới phần trăm, mốc giờ và chú giải; khung tự thu gọn theo nội dung.
+
+### Đọc biểu đồ Analytics
+
+Ví dụ: chọn range **1h**, có **14 observations**, quota ở **100%**, decrease **0.0 pp**, coverage **24.6%**:
+
+| Thành phần | Cách hiểu |
+|---|---|
+| Remaining 100.0% | Giá trị quota ở observation cuối còn fresh; chỉ áp dụng cho account/group/bucket đang chọn. |
+| Observed decrease 0.0 pp | Chưa thấy quota giảm giữa các observations tương thích. Không có nghĩa mọi bucket/tài khoản đều chưa sử dụng quota. |
+| Observations 14 | Có 14 mẫu hợp lệ trong range; không phải 14 request hay 14 phút. |
+| Các chấm nằm ngang ở 100% | Những điểm đã ghi đều trả quota 100%. Đường nối chỉ giúp nhìn xu hướng giữa các mẫu, không phải giá trị đo liên tục. |
+| Phần bên trái trống | Chưa có dữ liệu lịch sử ở những thời điểm đó, chẳng hạn History mới được bật; không coi phần trống là quota 0%. |
+| Recorded 24.6% of 1h | Tổng các khoảng quan sát tương thích khoảng 14 phút 46 giây trên cửa sổ 60 phút; không phải 24.6% quota đã dùng. |
+| Gaps 1 | Có một vùng thiếu continuity, có thể chỉ là phần đầu range trước khi bắt đầu ghi. Không tự kết luận provider bị lỗi. |
+| Missing 0 / Resets 0 | Không có mẫu thiếu fraction và chưa thấy bằng chứng reset trong dữ liệu đang xem; không khẳng định điều xảy ra ở vùng trống. |
+| Forecast: Insufficient data | Cần ít nhất 3 mẫu trải ≥15 phút trong recent window tương thích và đủ fresh. Số mẫu nhiều chưa đủ nếu thời gian quan sát còn ngắn. Nếu quota luôn không giảm thì cũng không có tốc độ để dự báo lúc cạn. |
+
+Chấm là observation; **R** đánh dấu reset/boundary evidence, dấu dọc đứt là gap. Không nối đường qua missing, gap, reset hoặc thay đổi generation/window. Các mốc giờ dùng timezone máy. Dòng tổng **low quota** phía trên màn hình tính trên toàn bộ tài khoản, còn biểu đồ chỉ dành cho bucket đang chọn.
+
+### Bật History và quản lý dữ liệu
+
 Cài đặt cũ mặc định **History disabled**; chỉ private root mới tạo có mặc định enabled. Retention 30 ngày, có thể chủ động chọn 7/30/90/180/365 hoặc unlimited. Dữ liệu chỉ được ghi sau Live refresh đã xác minh phiên và lưu cache thành công. Không ghi từ cache/stale/failure/countdown; không có provider call hoặc scheduler thu thập riêng cho Analytics.
 
 ```powershell
@@ -64,6 +86,29 @@ Cần Windows x64 và ổ NTFS cục bộ. Nếu đã có `gq.exe`, nhấp đúp
 
 Script tạo `dist\gq.exe` cho `windows/amd64`. Nếu dùng Go portable, truyền đường dẫn đầy đủ bằng `-Go`.
 
+Sau khi cập nhật, đóng cửa sổ GravityQuota cũ và mở lại `dist\gq.exe`; giao diện đang chạy không tự nạp mã mới. Thư mục `dist/` là output local, được Git bỏ qua. Bản build đã dọn chỉ giữ các tệp phân phối hiện tại:
+
+```text
+dist/
+├── gq.exe
+├── gq.exe.sha256
+├── GravityQuota-windows-amd64.zip
+├── buildinfo.json
+├── COPYRIGHT
+├── LICENSE
+├── LICENSE_PROPOSAL.md
+└── THIRD_PARTY_NOTICES.md
+```
+
+Staging, preview, executable thử và baseline cũ có thể được dọn sau khi bản mới đã qua kiểm tra metadata/checksum. Build script có thể tạo thêm staging cho từng lượt; các file này không phải dữ liệu History. Profile, credentials và `history.db` nằm trong data directory riêng, không thuộc lần dọn `dist/`.
+
+```powershell
+.\scripts\clean-dist.ps1 -WhatIf  # Xem danh sách sẽ dọn
+.\scripts\clean-dist.ps1          # Dọn artifact đã biết, giữ bộ phân phối hiện tại
+```
+
+Script kiểm tra checksum executable trước khi dọn và từ chối directory/file không nhận diện hoặc reparse point; không xóa cả thư mục `dist/`.
+
 Pipeline tạo VERSIONINFO và build metadata từ `internal/buildinfo`, kiểm tra executable trong staging rồi mới thay artifact trước đó. Output kèm SHA-256, `buildinfo.json`, copyright, trạng thái license, bản đề xuất và third-party notices trong `dist/` và ZIP. Version mặc định là `0.4.0`; channel mặc định `development` không chứng nhận độ ổn định. Build tools được tải lúc build, không chạy lúc dùng ứng dụng. Executable chưa được ký Authenticode.
 
 Chưa có icon chính thức được phê duyệt. Khi có asset hợp lệ, dùng `-Icon <approved.ico>`; xem [yêu cầu icon](docs/assets/ICON_REQUIREMENTS.md). Có thể dùng `SOURCE_DATE_EPOCH` để cố định thời gian build. Không sửa tài liệu license thành giấy phép có hiệu lực trước khi chủ sở hữu phê duyệt.
@@ -99,7 +144,9 @@ gravity-quota/
 ├── cmd/gq/              Điểm vào của chương trình gq
 ├── internal/
 │   ├── agy/             Tích hợp Antigravity CLI
+│   ├── analytics/       Metrics, reset evidence và forecast từ lịch sử
 │   ├── dashboard/       Giao diện terminal và hiển thị quota
+│   ├── history/         SQLite observations, collector và export
 │   └── profiles/        Quản lý profile, phiên và cache
 ├── scripts/             Build, cài đặt và kiểm thử trên Windows
 └── docs/                Ghi chép kỹ thuật và ảnh giao diện
@@ -123,6 +170,7 @@ gravity-quota/
 | Tệp | Chức năng |
 | --- | --- |
 | [main.go](cmd/gq/main.go) | Khai báo lệnh và cờ bằng Cobra, khởi chạy dashboard và kết nối CLI với các dịch vụ nội bộ. |
+| [history.go](cmd/gq/history.go) | Local history/analytics, settings, maintenance và export, không gọi provider. |
 | [launch_windows.go](cmd/gq/launch_windows.go) | Thiết lập console khi mở chương trình từ Windows Explorer. |
 | [launch_other.go](cmd/gq/launch_other.go) | Cung cấp các hàm khởi chạy tương ứng để biên dịch trên hệ điều hành khác. |
 
@@ -152,6 +200,8 @@ gravity-quota/
 | [manage_view.go](internal/dashboard/manage_view.go) | Dựng màn hình dashboard, danh sách tài khoản, hộp thoại và thanh trạng thái. |
 | [layout.go](internal/dashboard/layout.go) | Tính kích thước các panel và sắp xếp phím tắt theo chiều rộng terminal. |
 | [quota_view.go](internal/dashboard/quota_view.go) | Hiển thị lưới quota năm cột, thanh tiến độ và đồng hồ đếm ngược đến giờ reset. |
+| [analytics.go](internal/dashboard/analytics.go) | Điều hướng F4, chọn series/range và nạp report local có thể hủy. |
+| [analytics_view.go](internal/dashboard/analytics_view.go) | Summary khi ít dữ liệu, metrics, trục/lưới/chart và chú giải Analytics. |
 | [overview.go](internal/dashboard/overview.go) | Dựng bảng tổng quan nhiều tài khoản và mức quota thấp nhất của từng profile. |
 | [signin.go](internal/dashboard/signin.go) | Hiển thị tiến độ đăng nhập, xử lý hủy và chọn profile vừa xác minh. |
 | [focus_windows.go](internal/dashboard/focus_windows.go) | Yêu cầu Windows đưa cửa sổ terminal trở lại foreground sau đăng nhập. |
@@ -181,6 +231,7 @@ gravity-quota/
 | Tệp | Chức năng |
 | --- | --- |
 | [build-windows.ps1](scripts/build-windows.ps1) | Build `dist\gq.exe` cho Windows x64. |
+| [clean-dist.ps1](scripts/clean-dist.ps1) | Kiểm tra checksum và dọn artifact đã biết trong `dist/`, hỗ trợ `-WhatIf`. |
 | [install-windows.ps1](scripts/install-windows.ps1) | Cài hoặc gỡ GravityQuota và cập nhật PATH cho người dùng hiện tại. |
 | [test-windows-isolation.ps1](scripts/test-windows-isolation.ps1) | So sánh các phiên `agy` với thư mục home và cách lưu phiên khác nhau. |
 | [test-token-refresh.ps1](scripts/test-token-refresh.ps1) | Theo dõi hạn phiên và kiểm tra việc Antigravity làm mới phiên khi truy vấn quota. |

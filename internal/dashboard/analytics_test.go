@@ -124,3 +124,103 @@ func BenchmarkAnalyticsView(b *testing.B) {
 		})
 	}
 }
+
+func TestAnalyticsSparseHistoryReadable(t *testing.T) {
+	for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 24}, {Width: 120, Height: 34}} {
+		m := analyticsFixture(testManager())
+		m.preferences.History.Forecast = true
+		m.analytics.rangeIndex = 2
+		m.analytics.groups[0].Name = "Claude and GPT models"
+		m.analytics.buckets[0].Name = "Five Hour Limit Remaining 5h"
+		one, zero := 1.0, 0.0
+		r := &m.analytics.reports[0]
+		r.From = m.now.Add(-24 * time.Hour)
+		r.Summary = analytics.Summary{Current: &one, First: &one, Last: &one, Lowest: &one, Highest: &one, ObservedDecreasePP: &zero, Count: 2, LastObservation: &m.now}
+		r.Quality = analytics.Quality{Coverage: .001, Gaps: 1}
+		r.Chart = []analytics.Bin{{At: m.now, First: &one, Last: &one, Min: &one, Max: &one}}
+		m, _ = m.update(size)
+		plain := ansi.Strip(m.View())
+		for _, text := range []string{"> Account:", "Range: 24h", "Still collecting history", "Latest observed", "2 observations in 24h", "Press 1", "Latest sample:", "Forecast needs 3+", "Recorded 0.1% of 24h"} {
+			if !strings.Contains(plain, text) {
+				t.Fatalf("missing sparse history explanation %q at %dx%d:\n%s", text, size.Width, size.Height, plain)
+			}
+		}
+		if strings.Contains(plain, "Remaining quota (%)") || strings.Contains(plain, "24h0m0s") {
+			t.Fatal("sparse history still renders an empty full-range chart")
+		}
+		frame := m.analyticsView(m.palette(), m.layout().body)
+		if len(frame) > 19 {
+			t.Fatalf("sparse panel wastes vertical space: %d lines", len(frame))
+		}
+		if dir := os.Getenv("GQ_ANALYTICS_PREVIEW_DIR"); dir != "" {
+			if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("analytics-sparse-%dx%d.txt", size.Width, size.Height)), []byte(plain), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestAnalyticsChartGuidesRespectBoundaries(t *testing.T) {
+	m := testManager()
+	m.preferences.ASCII = true
+	value := .5
+	from := m.now.Add(-time.Hour)
+	for _, boundary := range []string{"none", "gap", "reset", "missing"} {
+		t.Run(boundary, func(t *testing.T) {
+			r := analytics.Report{From: from, Until: m.now, Chart: []analytics.Bin{{At: from, First: &value, Last: &value, Min: &value, Max: &value}, {At: m.now, First: &value, Last: &value, Min: &value, Max: &value}}}
+			switch boundary {
+			case "gap":
+				r.Chart[1].Gap = true
+			case "reset":
+				r.Chart[1].Reset = true
+			case "missing":
+				r.Chart[0].Last = nil
+			}
+			lines := quotaChart([]analytics.Report{r}, 20, 5, m.palette())
+			middle := ansi.Strip(lines[2])
+			if boundary == "none" && !strings.Contains(middle, "-----") {
+				t.Fatal("compatible samples have no guide", middle)
+			}
+			if boundary != "none" && strings.Contains(middle, "-----") {
+				t.Fatal("chart connected across uncertain data", middle)
+			}
+			for _, line := range lines {
+				if ansi.StringWidth(line) != 26 {
+					t.Fatalf("plot axis width changed: %q", line)
+				}
+			}
+			if !strings.Contains(ansi.Strip(lines[0]), "100%") || !strings.Contains(ansi.Strip(lines[2]), "50%") || !strings.Contains(ansi.Strip(lines[4]), "0%") {
+				t.Fatal("percent axis is not readable")
+			}
+		})
+	}
+}
+
+func TestAnalyticsDensePreview(t *testing.T) {
+	m := analyticsFixture(testManager())
+	m.preferences.History.Forecast = true
+	m.analytics.groups[0].Name = "Models"
+	m.analytics.buckets[0].Name = "Five hour quota"
+	r := &m.analytics.reports[0]
+	first, last, drop, hours := .95, .45, 50.0, .72
+	depletion := m.now.Add(43 * time.Minute)
+	r.Summary = analytics.Summary{Current: &last, First: &first, Last: &last, Lowest: &last, Highest: &first, ObservedDecreasePP: &drop, Count: 7, LastObservation: &m.now}
+	r.Quality = analytics.Quality{Coverage: .8}
+	r.Forecast = analytics.Forecast{At: &depletion, Hours: &hours, Confidence: "low"}
+	r.Chart = nil
+	for i, value := range []float64{.95, .9, .8, .74, .65, .53, .45} {
+		r.Chart = append(r.Chart, analytics.Bin{At: m.now.Add(time.Duration(-48+i*8) * time.Minute), First: &value, Last: &value, Min: &value, Max: &value})
+	}
+	m, _ = m.update(tea.WindowSizeMsg{Width: 120, Height: 34})
+	plain := ansi.Strip(m.View())
+	for _, text := range []string{"100%", "75%", "50%", "25%", "visual guide", "Recorded 80.0%", "Estimated depletion"} {
+		if !strings.Contains(plain, text) {
+			t.Fatalf("dense chart lost %q", text)
+		}
+	}
+	if dir := os.Getenv("GQ_ANALYTICS_PREVIEW_DIR"); dir != "" {
+		if err := os.WriteFile(filepath.Join(dir, "analytics-dense-120x34.txt"), []byte(plain), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

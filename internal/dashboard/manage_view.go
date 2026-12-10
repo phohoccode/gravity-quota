@@ -38,7 +38,7 @@ func (m manager) View() string {
 	if layout.statusY > 1 {
 		place(1, t.border.Render(strings.Repeat(t.glyph("─", "-"), layout.width)))
 	}
-	if layout.statusY > 2 && m.ready() {
+	if layout.statusY > 2 && m.ready() && m.panel != analyticsPanel {
 		place(2, m.summary(t))
 	}
 	if m.panel == analyticsPanel {

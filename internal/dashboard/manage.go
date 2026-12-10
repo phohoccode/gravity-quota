@@ -407,7 +407,11 @@ func (m manager) update(msg tea.Msg) (manager, tea.Cmd) {
 				}
 			} else {
 				cancel := m.analytics.cancel
+				page, offset, control := m.analytics.page, m.analytics.offset, m.analytics.control
+				notice := m.analytics.notice
 				m.analytics = msg.state
+				m.analytics.page, m.analytics.offset, m.analytics.control = page, offset, control
+				m.analytics.notice = notice
 				m.analytics.loading = false
 				m.analytics.cancel = cancel
 			}

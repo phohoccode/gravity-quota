@@ -14,7 +14,7 @@ import (
 )
 
 var historyRanges = []time.Duration{time.Hour, 6 * time.Hour, 24 * time.Hour, 7 * 24 * time.Hour, 30 * 24 * time.Hour, 90 * 24 * time.Hour}
-var historyModes = []string{"Remaining quota", "Observed decrease", "Account comparison", "Reset timeline"}
+var historyModes = []string{"Remaining quota", "Quota used", "Compare accounts", "Quota resets"}
 
 type historyChoice struct {
 	ID, Name string
@@ -33,6 +33,8 @@ type analyticsState struct {
 	cancel                       context.CancelFunc
 	lastWritten                  uint64
 	stats                        *history.Statistics
+	page                         string // Local disclosure only; never starts a query.
+	offset                       int
 }
 type analyticsLoaded struct {
 	generation uint64
@@ -216,7 +218,32 @@ func cycleChoice(choices []seriesChoice, current string, step int) string {
 	return choices[(i+step+len(choices))%len(choices)].ID
 }
 func (m manager) analyticsKey(key string) (manager, tea.Cmd) {
+	if m.analytics.page != "" {
+		switch key {
+		case "esc", "d", "D", "?", "f1":
+			m.analytics.page, m.analytics.offset = "", 0
+		case "up", "k":
+			m.analytics.offset = max(0, m.analytics.offset-1)
+		case "down", "j":
+			m.analytics.offset++
+		case "pgup":
+			m.analytics.offset = max(0, m.analytics.offset-max(1, m.layout().body.contentHeight()-1))
+		case "pgdown":
+			m.analytics.offset += max(1, m.layout().body.contentHeight()-1)
+		case "home":
+			m.analytics.offset = 0
+		}
+		body := m.layout().body
+		m.analytics.offset = min(m.analytics.offset, max(0, len(m.analyticsDisclosureLines(body.contentWidth()))-max(1, body.contentHeight()-1)))
+		return m, nil
+	}
 	switch key {
+	case "d", "D":
+		m.analytics.page, m.analytics.offset = "details", 0
+		return m, nil
+	case "?", "f1":
+		m.analytics.page, m.analytics.offset = "help", 0
+		return m, nil
 	case "esc":
 		if m.analytics.cancel != nil {
 			m.analytics.cancel()
@@ -255,9 +282,11 @@ func (m manager) analyticsKey(key string) (manager, tea.Cmd) {
 		case 4:
 			m.analytics.mode = (m.analytics.mode + step + len(historyModes)) % len(historyModes)
 		}
+		m.analytics.reports = nil // Never show the old series under new filter labels.
 		return m, m.loadAnalytics()
 	case "1", "2", "3", "4", "5", "6":
 		m.analytics.rangeIndex = int(key[0] - '1')
+		m.analytics.reports = nil
 		return m, m.loadAnalytics()
 	case "s":
 		m.panel, m.draft, m.settingIndex = settingsPanel, m.preferences, 5
@@ -275,7 +304,7 @@ func fraction(v *float64) string {
 	if v == nil {
 		return "N/A"
 	}
-	return fmt.Sprintf("%.1f%%", *v*100)
+	return percentage(*v)
 }
 func metric(v *float64, suffix string) string {
 	if v == nil {

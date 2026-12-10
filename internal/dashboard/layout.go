@@ -70,6 +70,9 @@ func (m manager) layout() screenLayout {
 	}
 	statusY := max(0, height-1-len(footer))
 	bodyY := min(4, statusY)
+	if m.panel == analyticsPanel {
+		bodyY = min(2, statusY)
+	}
 	body := area{x: 0, y: bodyY, width: width, height: statusY - bodyY}
 	sidebar, quota := area{}, body
 	if m.panel == accounts && m.ready() && len(m.rows) > 0 && body.height >= 9 {
@@ -120,7 +123,10 @@ func (m manager) bindings() []binding {
 	}
 	switch m.panel {
 	case analyticsPanel:
-		return []binding{back, special(tea.KeyTab, "Tab", "Control"), hint("Left/Right", "Change"), hint("1-6", "Range"), action('e', "Export"), action('s', "Settings"), action('c', "Clear"), quit}
+		if m.analytics.page != "" {
+			return []binding{special(tea.KeyEsc, "Esc", "Analytics"), hint("Up/Down", "Scroll"), hint("PgUp/PgDn", "Page"), quit}
+		}
+		return []binding{back, special(tea.KeyTab, "Tab", "Filter"), hint("Left/Right", "Change"), action('d', "Data Details"), help, action('e', "Export"), action('s', "Settings"), action('c', "Clear"), quit}
 	case historyClearPrompt:
 		return []binding{enter("Confirm"), hint("Left/Right", "Choose"), action('a', "Scope"), back}
 	case installPrompt:

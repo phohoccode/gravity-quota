@@ -12,27 +12,29 @@ Nhấn **F3** để mở About, **Esc** để quay lại. `gq version` và `gq -
 
 ## Quota History & Analytics (0.4.0 preview)
 
-Nhấn **F4** để xem lịch sử cục bộ: Remaining quota, Observed decrease, Account comparison (tối đa 3) và Reset timeline. **Tab/Shift+Tab** chọn account/group/bucket/range/mode, **Left/Right** đổi lựa chọn, **1–6** đổi khoảng thời gian, **E** xuất CSV, **C** mở xác nhận clear, **S** mở Settings.
+Nhấn **F4** để xem lịch sử cục bộ: Remaining quota, Quota used, Compare accounts (tối đa 3) và Quota resets. **Tab/Shift+Tab** chọn Account / Model group / Quota type / Range / View, **Left/Right** đổi lựa chọn, **1–6** đổi khoảng thời gian, **Enter** đọc lại lịch sử cục bộ, **E** xuất CSV, **C** mở xác nhận clear, **S** mở History Settings. **D** mở Data Details, **?** mở Help; **Esc** trở lại Analytics. Data Details và Help hỗ trợ Up/Down và PgUp/PgDn.
 
-Selector đang chọn có dấu **>**. Range hiển thị 1h/6h/24h/7d/30d/90d. Khi mới có ít observations, màn hình hiện tóm tắt và thanh quota thay vì biểu đồ gần trống. Khi đủ điểm, biểu đồ có lưới phần trăm, mốc giờ và chú giải; khung tự thu gọn theo nội dung.
+Selector đang chọn có dấu **>**. Range hiển thị 1h/6h/24h/7d/30d/90d. Màn hình ưu tiên quota còn lại, mức giảm quan sát được, thời gian reset, biểu đồ đường, ước tính thời gian còn lại và lần cập nhật cuối. Số mẫu, coverage, gaps và cơ sở tính dự báo nằm trong Data Details. Khi chỉ có một mẫu, màn hình giải thích rằng chưa đủ lịch sử thay vì dựng biểu đồ dễ gây hiểu nhầm.
 
 ### Đọc biểu đồ Analytics
 
-Ví dụ: chọn range **1h**, có **14 observations**, quota ở **100%**, decrease **0.0 pp**, coverage **24.6%**:
+Ví dụ: chọn range **1h**, có **14 samples**, quota ở **100%**, Quota used **0.0 pp**, History coverage **24.6%**:
 
 | Thành phần | Cách hiểu |
 |---|---|
 | Remaining 100.0% | Giá trị quota ở observation cuối còn fresh; chỉ áp dụng cho account/group/bucket đang chọn. |
-| Observed decrease 0.0 pp | Chưa thấy quota giảm giữa các observations tương thích. Không có nghĩa mọi bucket/tài khoản đều chưa sử dụng quota. |
-| Observations 14 | Có 14 mẫu hợp lệ trong range; không phải 14 request hay 14 phút. |
-| Các chấm nằm ngang ở 100% | Những điểm đã ghi đều trả quota 100%. Đường nối chỉ giúp nhìn xu hướng giữa các mẫu, không phải giá trị đo liên tục. |
+| Quota used 0.0 pp | Chưa thấy quota giảm giữa các mẫu tương thích. Đây không phải tổng quota tiêu thụ hoặc số token; không suy ra usage trong khoảng chưa được ghi. |
+| Samples 14 (D) | Có 14 mẫu trong range; không phải 14 request hay 14 phút. |
+| Đường nằm ngang ở 100% | Những điểm đã ghi đều trả quota 100%. Đường nối là trend line giữa các mẫu, không phải giá trị đo liên tục. Chấm làm nổi bật điểm cuối. |
 | Phần bên trái trống | Chưa có dữ liệu lịch sử ở những thời điểm đó, chẳng hạn History mới được bật; không coi phần trống là quota 0%. |
-| Recorded 24.6% of 1h | Tổng các khoảng quan sát tương thích khoảng 14 phút 46 giây trên cửa sổ 60 phút; không phải 24.6% quota đã dùng. |
-| Gaps 1 | Có một vùng thiếu continuity, có thể chỉ là phần đầu range trước khi bắt đầu ghi. Không tự kết luận provider bị lỗi. |
-| Missing 0 / Resets 0 | Không có mẫu thiếu fraction và chưa thấy bằng chứng reset trong dữ liệu đang xem; không khẳng định điều xảy ra ở vùng trống. |
-| Forecast: Insufficient data | Cần ít nhất 3 mẫu trải ≥15 phút trong recent window tương thích và đủ fresh. Số mẫu nhiều chưa đủ nếu thời gian quan sát còn ngắn. Nếu quota luôn không giảm thì cũng không có tốc độ để dự báo lúc cạn. |
+| History coverage 24.6% of 1h (D) | Tổng các khoảng quan sát tương thích khoảng 14 phút 46 giây trên cửa sổ 60 phút; không phải 24.6% quota đã dùng. |
+| Recording gaps 1 (D) | Có một vùng thiếu continuity, có thể chỉ là phần đầu range trước khi bắt đầu ghi. Không tự kết luận provider bị lỗi. |
+| Missing data 0 / Quota resets 0 (D) | Không có mẫu thiếu fraction và chưa thấy bằng chứng reset trong dữ liệu đang xem; không khẳng định điều xảy ra ở vùng trống. |
+| Not enough history yet | Dự báo cần ít nhất 3 mẫu trải ≥15 phút trong recent window tương thích và đủ fresh. Nếu quota không giảm thì cũng không có tốc độ để dự báo lúc cạn. |
 
-Chấm là observation; **R** đánh dấu reset/boundary evidence, dấu dọc đứt là gap. Không nối đường qua missing, gap, reset hoặc thay đổi generation/window. Các mốc giờ dùng timezone máy. Dòng tổng **low quota** phía trên màn hình tính trên toàn bộ tài khoản, còn biểu đồ chỉ dành cho bucket đang chọn.
+**R** đánh dấu reset boundary hoặc quota tăng, không tự khẳng định mọi lần tăng đều là reset. Data Details có evidence. Khoảng trống thể hiện thiếu dữ liệu; không nối đường qua missing, gap, reset hoặc thay đổi generation/window. Mốc giờ dùng timezone máy và timestamp quan sát thực. Khi nhiều mẫu rơi vào cùng cột, renderer giữ các cực trị; vị trí được làm tròn theo ô terminal, còn KPI giữ phần trăm chính xác như Accounts. Quota quá 10 phút chưa cập nhật hiển thị N/A và Waiting for fresh data. Cached không ghi thêm mẫu; Analytics đọc lịch sử Live đã lưu nên timestamp có thể khác Accounts.
+
+Xem [báo cáo cải tiến Analytics UX và kiểm chứng quota](docs/audit/ANALYTICS_UX_REFINEMENT.md).
 
 ### Bật History và quản lý dữ liệu
 

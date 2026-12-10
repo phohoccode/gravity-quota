@@ -32,6 +32,10 @@ type Event struct {
 }
 type Bin struct {
 	At       time.Time `json:"at_utc"`
+	FirstAt  time.Time `json:"first_at_utc,omitzero"`
+	LastAt   time.Time `json:"last_at_utc,omitzero"`
+	MinAt    time.Time `json:"min_at_utc,omitzero"`
+	MaxAt    time.Time `json:"max_at_utc,omitzero"`
 	First    *float64  `json:"first_fraction"`
 	Last     *float64  `json:"last_fraction"`
 	Min      *float64  `json:"min_fraction"`
@@ -175,7 +179,12 @@ func Analyze(ctx context.Context, reader Reader, filter history.Filter, options 
 		index := int(float64(p.At.Sub(filter.From)) / float64(duration) * float64(resolution))
 		index = max(0, min(index, resolution-1))
 		bin := &bins[index]
-		bin.At = filter.From.Add(time.Duration(float64(duration) * float64(index) / float64(resolution)))
+		if !occupied[index] {
+			bin.At = p.At
+		}
+		if p.Disabled {
+			bin.Gap = true
+		}
 		if p.Fraction != nil && !math.IsNaN(*p.Fraction) && !math.IsInf(*p.Fraction, 0) && *p.Fraction >= 0 && *p.Fraction <= 1 {
 			f := *p.Fraction
 			if firstValid == nil {
@@ -196,13 +205,17 @@ func Analyze(ctx context.Context, reader Reader, filter history.Filter, options 
 				bin.First = number(f)
 				bin.Min = number(f)
 				bin.Max = number(f)
+				bin.FirstAt, bin.MinAt, bin.MaxAt = p.At, p.At, p.At
 			}
 			bin.Last = number(f)
+			bin.LastAt = p.At
 			if f < *bin.Min {
 				bin.Min = number(f)
+				bin.MinAt = p.At
 			}
 			if f > *bin.Max {
 				bin.Max = number(f)
+				bin.MaxAt = p.At
 			}
 		} else {
 			p.Fraction = nil

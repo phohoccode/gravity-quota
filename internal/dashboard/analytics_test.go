@@ -25,7 +25,7 @@ func analyticsFixture(m manager) manager {
 	m.analytics.groups = []seriesChoice{{"g", "Models"}}
 	m.analytics.buckets = []seriesChoice{{"b", "Weekly"}}
 	m.analytics.groupID, m.analytics.bucketID = "g", "b"
-	r := analytics.Report{ProfileID: "p", ProfileName: "Synthetic account", From: m.now.Add(-time.Hour), Until: m.now, Summary: analytics.Summary{Current: &f, Count: 4}, Quality: analytics.Quality{Coverage: .5, Gaps: 1}, Forecast: analytics.Forecast{Reason: "Insufficient data"}}
+	r := analytics.Report{ProfileID: "p", GroupID: "g", BucketID: "b", ProfileName: "Synthetic account", From: m.now.Add(-time.Hour), Until: m.now, Summary: analytics.Summary{Current: &f, Count: 4, LastObservation: &m.now}, Quality: analytics.Quality{Coverage: .5, Gaps: 1}, Forecast: analytics.Forecast{Reason: "Insufficient data"}}
 	r.Chart = []analytics.Bin{{At: r.From, Min: &f, Max: &f, Last: &f, Gap: true}, {At: r.Until, Min: &f, Max: &f, Last: &f, Reset: true}}
 	r.Decreases = []analytics.DecreaseBin{{At: m.now, PP: 10}}
 	r.Events = []analytics.Event{{Type: "observation_gap", From: r.From, At: m.now}}
@@ -72,7 +72,7 @@ func TestAnalyticsLayoutsAndCharts(t *testing.T) {
 	m := analyticsFixture(testManager())
 	lines := quotaChart(m.analytics.reports, 30, 6, m.palette())
 	text := ansi.Strip(strings.Join(lines, "\n"))
-	if !strings.Contains(text, "R") || !strings.Contains(text, "┆") {
+	if !strings.Contains(text, "R") || strings.Contains(text, "┆") {
 		t.Fatal("gap/reset evidence lost", text)
 	}
 }
@@ -140,12 +140,12 @@ func TestAnalyticsSparseHistoryReadable(t *testing.T) {
 		r.Chart = []analytics.Bin{{At: m.now, First: &one, Last: &one, Min: &one, Max: &one}}
 		m, _ = m.update(size)
 		plain := ansi.Strip(m.View())
-		for _, text := range []string{"> Account:", "Range: 24h", "Still collecting history", "Latest observed", "2 observations in 24h", "Press 1", "Latest sample:", "Forecast needs 3+", "Recorded 0.1% of 24h"} {
+		for _, text := range []string{"> Account:", "Range: 24h", "Not enough history yet", "Remaining quota", "Quota used", "Resets in", "100.0%", "Last updated:"} {
 			if !strings.Contains(plain, text) {
 				t.Fatalf("missing sparse history explanation %q at %dx%d:\n%s", text, size.Width, size.Height, plain)
 			}
 		}
-		if strings.Contains(plain, "Remaining quota (%)") || strings.Contains(plain, "24h0m0s") {
+		if strings.Contains(plain, "Remaining quota (%)") || strings.Contains(plain, "24h0m0s") || strings.Contains(plain, "History coverage") || strings.Contains(plain, "Forecast needs") {
 			t.Fatal("sparse history still renders an empty full-range chart")
 		}
 		frame := m.analyticsView(m.palette(), m.layout().body)
@@ -213,7 +213,7 @@ func TestAnalyticsDensePreview(t *testing.T) {
 	}
 	m, _ = m.update(tea.WindowSizeMsg{Width: 120, Height: 34})
 	plain := ansi.Strip(m.View())
-	for _, text := range []string{"100%", "75%", "50%", "25%", "visual guide", "Recorded 80.0%", "Estimated depletion"} {
+	for _, text := range []string{"100%", "0%", "Remaining quota", "Quota used", "50.0 pp", "Estimated time left: about 43m", "Last updated:"} {
 		if !strings.Contains(plain, text) {
 			t.Fatalf("dense chart lost %q", text)
 		}

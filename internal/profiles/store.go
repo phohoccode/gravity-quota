@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"gravityquota/internal/agy"
+	"gravityquota/internal/history"
 )
 
 var profileName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
@@ -22,7 +23,10 @@ var driveName = regexp.MustCompile(`^[A-Za-z]:$`)
 
 const DefaultRefreshInterval = 5 * time.Minute
 
-type Store struct{ Root string }
+type Store struct {
+	Root string
+	New  bool
+}
 
 type Profile struct {
 	Name string
@@ -30,16 +34,17 @@ type Profile struct {
 }
 
 type State struct {
-	ID           string        `json:"id,omitempty"`
-	Binding      string        `json:"binding,omitempty"`
-	SessionStamp string        `json:"session_stamp,omitempty"`
-	Snapshot     *agy.Snapshot `json:"snapshot,omitempty"`
-	Failures     int           `json:"failures,omitempty"`
-	RetryAfter   time.Time     `json:"retry_after,omitempty"`
-	LastError    string        `json:"last_error,omitempty"`
-	NeedsLogin   bool          `json:"needs_login,omitempty"`
-	ImportedFrom string        `json:"imported_from,omitempty"`
-	MigrationID  string        `json:"migration_id,omitempty"`
+	HistoryGeneration string        `json:"history_generation,omitempty"`
+	ID                string        `json:"id,omitempty"`
+	Binding           string        `json:"binding,omitempty"`
+	SessionStamp      string        `json:"session_stamp,omitempty"`
+	Snapshot          *agy.Snapshot `json:"snapshot,omitempty"`
+	Failures          int           `json:"failures,omitempty"`
+	RetryAfter        time.Time     `json:"retry_after,omitempty"`
+	LastError         string        `json:"last_error,omitempty"`
+	NeedsLogin        bool          `json:"needs_login,omitempty"`
+	ImportedFrom      string        `json:"imported_from,omitempty"`
+	MigrationID       string        `json:"migration_id,omitempty"`
 }
 
 func Open(root string) (Store, error) {
@@ -69,17 +74,19 @@ func openStore(root string, create bool) (Store, error) {
 	if err != nil || !strings.EqualFold(parent, resolved) {
 		return Store{}, errors.New("the data directory needs an existing local parent without junctions or symbolic links")
 	}
+	created := false
 	err = checkACL(root, true, true)
 	if create && errors.Is(err, os.ErrNotExist) {
 		if err := createPrivateDir(root); err != nil && !errors.Is(err, os.ErrExist) {
 			return Store{}, fmt.Errorf("create private data directory: %w", err)
 		}
 		err = checkACL(root, true, true)
+		created = err == nil
 	}
 	if err != nil {
 		return Store{}, fmt.Errorf("data directory must have a protected ACL: %w", err)
 	}
-	return Store{Root: root}, nil
+	return Store{Root: root, New: created}, nil
 }
 
 func (s Store) profile(name string) (Profile, error) {
@@ -114,6 +121,7 @@ func (s Store) List(ctx context.Context) ([]string, error) {
 }
 
 type DashboardSettings struct {
+	History     history.Config
 	Mode        string
 	SkipInitial bool
 	Interval    time.Duration
@@ -122,15 +130,16 @@ type DashboardSettings struct {
 }
 
 type dashboardSettingsFile struct {
-	Mode            string `json:"refresh_mode,omitempty"`
-	SkipInitial     bool   `json:"skip_initial_refresh,omitempty"`
-	RefreshInterval string `json:"refresh_interval"`
-	ASCII           bool   `json:"ascii,omitempty"`
-	Monochrome      bool   `json:"monochrome,omitempty"`
+	History         *history.Config `json:"quota_history,omitempty"`
+	Mode            string          `json:"refresh_mode,omitempty"`
+	SkipInitial     bool            `json:"skip_initial_refresh,omitempty"`
+	RefreshInterval string          `json:"refresh_interval"`
+	ASCII           bool            `json:"ascii,omitempty"`
+	Monochrome      bool            `json:"monochrome,omitempty"`
 }
 
 func (s Store) LoadDashboardSettings(ctx context.Context) (DashboardSettings, error) {
-	defaults := DashboardSettings{Interval: DefaultRefreshInterval, Mode: "adaptive"}
+	defaults := DashboardSettings{Interval: DefaultRefreshInterval, Mode: "adaptive", History: history.DefaultConfig(s.New)}
 	unlock, err := s.lockMigration(ctx)
 	if err != nil {
 		return defaults, err
@@ -140,6 +149,7 @@ func (s Store) LoadDashboardSettings(ctx context.Context) (DashboardSettings, er
 	var settings dashboardSettingsFile
 	err = readPrivateJSON(path, &settings)
 	if errors.Is(err, os.ErrNotExist) {
+		settings.History = &defaults.History
 		settings.Mode = "adaptive"
 		settings.RefreshInterval = DefaultRefreshInterval.String()
 		return defaults, writePrivateJSON(path, settings)
@@ -157,7 +167,14 @@ func (s Store) LoadDashboardSettings(ctx context.Context) (DashboardSettings, er
 	if !validRefreshMode(settings.Mode) {
 		return defaults, errors.New("dashboard refresh mode is invalid")
 	}
-	return DashboardSettings{Mode: settings.Mode, SkipInitial: settings.SkipInitial, Interval: interval, ASCII: settings.ASCII, Monochrome: settings.Monochrome}, nil
+	config := history.DefaultConfig(false)
+	if settings.History != nil {
+		config = *settings.History
+	}
+	if err := config.Validate(); err != nil {
+		return defaults, err
+	}
+	return DashboardSettings{History: config, Mode: settings.Mode, SkipInitial: settings.SkipInitial, Interval: interval, ASCII: settings.ASCII, Monochrome: settings.Monochrome}, nil
 }
 
 func validRefreshMode(mode string) bool {
@@ -165,6 +182,12 @@ func validRefreshMode(mode string) bool {
 }
 
 func (s Store) SaveDashboardSettings(ctx context.Context, settings DashboardSettings) error {
+	if settings.History.DefaultRange == 0 {
+		settings.History = history.DefaultConfig(settings.History.Enabled)
+	}
+	if err := settings.History.Validate(); err != nil {
+		return err
+	}
 	if settings.Interval < 5*time.Second || !validRefreshMode(settings.Mode) {
 		return errors.New("dashboard refresh interval is invalid")
 	}
@@ -174,7 +197,8 @@ func (s Store) SaveDashboardSettings(ctx context.Context, settings DashboardSett
 	}
 	defer unlock()
 	return writePrivateJSON(filepath.Join(s.Root, "dashboard.json"), dashboardSettingsFile{
-		Mode: settings.Mode, SkipInitial: settings.SkipInitial,
+		History: &settings.History,
+		Mode:    settings.Mode, SkipInitial: settings.SkipInitial,
 		RefreshInterval: settings.Interval.String(), ASCII: settings.ASCII, Monochrome: settings.Monochrome,
 	})
 }
@@ -272,7 +296,19 @@ func (s Store) Rename(ctx context.Context, oldName, newName string) error {
 }
 
 func (s Store) Remove(ctx context.Context, name string) error {
+	return s.removeID(ctx, name, "")
+}
+func (s Store) removeID(ctx context.Context, name, expectedID string) error {
 	return s.With(ctx, name, func(p Profile) error {
+		if expectedID != "" {
+			state, err := p.Load()
+			if err != nil {
+				return err
+			}
+			if state.ID != expectedID {
+				return errors.New("profile was replaced before removal; replacement retained")
+			}
+		}
 		resolved, err := filepath.EvalSymlinks(p.Path)
 		if err != nil {
 			return err
@@ -341,8 +377,16 @@ func (p Profile) Load() (State, error) {
 	if state.Snapshot != nil && state.Binding == "" {
 		return State{}, errors.New("unbound cached quota")
 	}
+	changed := false
 	if state.ID == "" {
 		state.ID = rand.Text()
+		changed = true
+	}
+	if state.HistoryGeneration == "" {
+		state.HistoryGeneration = rand.Text()
+		changed = true
+	}
+	if changed {
 		if err := p.Save(state); err != nil {
 			return State{}, err
 		}

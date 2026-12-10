@@ -35,6 +35,9 @@ func (m manager) key(key tea.KeyMsg) (manager, tea.Cmd) {
 	if name == "q" {
 		return m, tea.Quit
 	}
+	if name == "f4" && (m.panel == accounts || m.panel == settingsPanel || m.panel == shortcuts) {
+		return m.openAnalytics()
+	}
 	if name == "f3" && (m.panel == accounts || m.panel == settingsPanel || m.panel == shortcuts) {
 		m.aboutReturn = m.panel
 		m.panel = aboutPanel
@@ -57,6 +60,7 @@ func (m manager) key(key tea.KeyMsg) (manager, tea.Cmd) {
 	case "s", "f2":
 		if !m.watchOnly && m.storageErr == nil && m.svc.Root != "" {
 			m.panel, m.draft, m.settingIndex, m.issue = settingsPanel, m.preferences, 0, ""
+			return m, m.loadHistoryStats()
 		}
 		return m, nil
 	case "tab", "shift+tab":
@@ -136,6 +140,13 @@ func (m manager) key(key tea.KeyMsg) (manager, tea.Cmd) {
 }
 
 func (m manager) dialogKey(key string) (manager, tea.Cmd) {
+	if m.panel == analyticsPanel {
+		return m.analyticsKey(key)
+	}
+	if m.panel == historyClearPrompt && key == "a" {
+		m.clearAllHistory = !m.clearAllHistory
+		return m, nil
+	}
 	if m.panel == aboutPanel {
 		switch key {
 		case "esc":
@@ -148,7 +159,11 @@ func (m manager) dialogKey(key string) (manager, tea.Cmd) {
 		return m, nil
 	}
 
-	if key == "esc" || (key == "n" && (m.panel == installPrompt || m.panel == removePrompt)) {
+	if key == "esc" || (key == "n" && (m.panel == installPrompt || m.panel == removePrompt || m.panel == historyClearPrompt)) {
+		if m.panel == historyClearPrompt {
+			m.panel = analyticsPanel
+			return m, nil
+		}
 		if m.busy == "" || m.busy == "Refreshing quota" || m.panel == shortcuts {
 			m.panel, m.issue = accounts, ""
 		}
@@ -157,20 +172,33 @@ func (m manager) dialogKey(key string) (manager, tea.Cmd) {
 	if m.busy != "" {
 		return m, nil
 	}
-	if m.confirmation != nil && (m.panel == installPrompt || m.panel == removePrompt) {
+	if m.confirmation != nil && (m.panel == installPrompt || m.panel == removePrompt || m.panel == historyClearPrompt) {
 		switch key {
 		case "left", "right", "tab", "shift+tab", " ":
 			m.confirmation.Update(tea.KeyMsg{Type: tea.KeyLeft})
 			return m, nil
 		case "enter":
 			if value, _ := m.confirmation.GetValue().(bool); !value {
-				m.panel, m.confirmation = accounts, nil
+				destination := accounts
+				if m.panel == historyClearPrompt {
+					destination = analyticsPanel
+				}
+				m.panel, m.confirmation = destination, nil
 				return m, nil
 			}
 			key = "y"
 		}
 	}
 	switch m.panel {
+	case historyClearPrompt:
+		if key == "y" {
+			if m.analytics.profileID == "" && !m.clearAllHistory {
+				m.issue = "Select an account or explicitly choose All history."
+				return m, nil
+			}
+			m.busy = "Clearing history"
+			return m, m.clearHistory()
+		}
 	case overview:
 		switch key {
 		case "down", "j", "pgdown":
@@ -188,6 +216,10 @@ func (m manager) dialogKey(key string) (manager, tea.Cmd) {
 			return m.startSignIn()
 		}
 	case removePrompt:
+		if key == "h" {
+			m.retainHistory = !m.retainHistory
+			return m, nil
+		}
 		if key == "y" {
 			m.busy, m.issue = "Removing account", ""
 			return m, m.change(removePrompt, m.target)
@@ -195,9 +227,9 @@ func (m manager) dialogKey(key string) (manager, tea.Cmd) {
 	case settingsPanel:
 		switch key {
 		case "up", "shift+tab":
-			m.settingIndex = (m.settingIndex + 4) % 5
+			m.settingIndex = (m.settingIndex + 8) % 9
 		case "down", "tab":
-			m.settingIndex = (m.settingIndex + 1) % 5
+			m.settingIndex = (m.settingIndex + 1) % 9
 		case "left", "right", " ":
 			switch m.settingIndex {
 			case 0:
@@ -214,18 +246,50 @@ func (m manager) dialogKey(key string) (manager, tea.Cmd) {
 				m.draft.ASCII = !m.draft.ASCII
 			case 4:
 				m.draft.Monochrome = !m.draft.Monochrome
+			case 5:
+				m.draft.History.Enabled = !m.draft.History.Enabled
+			case 6:
+				options := []int{7, 30, 90, 180, 365, 0}
+				i := max(0, slices.Index(options, m.draft.History.RetentionDays))
+				step := 1
+				if key == "left" {
+					step = -1
+				}
+				m.draft.History.RetentionDays = options[(i+step+len(options))%len(options)]
+			case 7:
+				i := max(0, slices.Index(historyRanges, m.draft.History.DefaultRange))
+				step := 1
+				if key == "left" {
+					step = -1
+				}
+				m.draft.History.DefaultRange = historyRanges[(i+step+len(historyRanges))%len(historyRanges)]
+			case 8:
+				m.draft.History.Forecast = !m.draft.History.Forecast
 			default:
 				m.cycleInterval(key == "left")
 			}
 		case "enter":
 			m.busy, m.issue = "Saving preferences", ""
 			return m, m.savePreferences()
+		case "c":
+			if m.analytics.profileID == "" {
+				if row, ok := m.account(); ok {
+					m.analytics.profileID = resultID(row)
+				}
+			}
+			return m.beginConfirmation(historyClearPrompt, "Clear history")
 		}
 	}
 	return m, nil
 }
 
 func (m manager) beginConfirmation(screen panel, label string) (manager, tea.Cmd) {
+	if screen == historyClearPrompt {
+		m.clearAllHistory = false
+	}
+	if screen == removePrompt {
+		m.retainHistory = false
+	}
 	m.panel, m.issue = screen, ""
 	confirm := huh.NewConfirm().Affirmative(label).Negative("Cancel")
 	confirm.WithKeyMap(huh.NewDefaultKeyMap())

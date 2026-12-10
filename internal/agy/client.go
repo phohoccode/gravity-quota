@@ -38,11 +38,13 @@ type Snapshot struct {
 }
 
 type Group struct {
+	ID      string   `json:"id,omitempty"`
 	Name    string   `json:"name"`
 	Buckets []Bucket `json:"buckets"`
 }
 
 type Bucket struct {
+	ID        string     `json:"id,omitempty"`
 	Name      string     `json:"name"`
 	Window    string     `json:"window,omitempty"`
 	Fraction  *float64   `json:"remaining_fraction,omitempty"`
@@ -407,6 +409,7 @@ func parseQuota(out []byte) (Snapshot, error) {
 			Name string `json:"name"`
 			Data struct {
 				Groups *[]struct {
+					ID      string `json:"id"`
 					Name    string `json:"name"`
 					Buckets []struct {
 						ID        string   `json:"id"`
@@ -428,9 +431,10 @@ func parseQuota(out []byte) (Snapshot, error) {
 	}
 	snapshot := Snapshot{FetchedAt: time.Now().UTC(), Groups: []Group{}}
 	for _, entry := range *envelope.Command.Data.Groups {
-		group := Group{Name: cleanLabel(entry.Name), Buckets: []Bucket{}}
+		group := Group{ID: entry.ID, Name: cleanLabel(entry.Name), Buckets: []Bucket{}}
 		for _, item := range entry.Buckets {
 			bucket := Bucket{
+				ID:   item.ID,
 				Name: cleanLabel(item.Name), Window: cleanLabel(item.Window), Fraction: item.Fraction,
 				Count: item.Count, Disabled: item.Disabled, Exhausted: item.Exhausted,
 			}

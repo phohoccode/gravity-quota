@@ -185,7 +185,13 @@ func TestBrowserSignInUsesACP(t *testing.T) {
 		t.Run(tt.scenario, func(t *testing.T) {
 			client, dir := mockRuntime(t)
 			t.Setenv("GQ_MOCK_AGY_SCENARIO", tt.scenario)
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			// The race-instrumented helper also needs process startup/exit time.
+			// Keep the deliberately hung scenario's cancellation budget unchanged.
+			budget := 5 * time.Second
+			if tt.scenario == "acp-hung" {
+				budget = 2 * time.Second
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), budget)
 			defer cancel()
 			identity, err := client.Login(ctx, dir)
 			if !errors.Is(err, tt.want) || (identity != "") != (tt.want == nil) {

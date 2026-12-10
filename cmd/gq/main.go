@@ -15,6 +15,7 @@ import (
 	"gravityquota/internal/agy"
 	"gravityquota/internal/buildinfo"
 	"gravityquota/internal/dashboard"
+	"gravityquota/internal/history"
 	"gravityquota/internal/profiles"
 )
 
@@ -79,6 +80,7 @@ func rootCommand() *cobra.Command {
 	}
 	root.AddCommand(probe, cfg.add(), cfg.remove(), cfg.list(), cfg.login(), cfg.migrate(), cfg.quota(false), cfg.quota(true), cfg.watch(), cfg.doctor())
 	root.AddCommand(versionCommand())
+	root.AddCommand(cfg.historyCommand(), cfg.analyticsCommand())
 
 	return root
 }
@@ -107,7 +109,12 @@ func (c *settings) open(ctx context.Context) (profiles.Service, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	client, agyVersion, err := agy.Ready(ctx, c.binary)
-	return profiles.Service{Store: store, Client: client, Timeout: c.timeout, TTL: c.ttl, Workers: c.workers}, agyVersion, err
+	preferences, configErr := store.LoadDashboardSettings(ctx)
+	config := history.DefaultConfig(false)
+	if configErr == nil {
+		config = preferences.History
+	}
+	return profiles.Service{Store: store, Client: client, Timeout: c.timeout, TTL: c.ttl, Workers: c.workers, History: store.HistoryManager(config, agyVersion)}, agyVersion, err
 }
 
 func (c *settings) modify(cmd *cobra.Command, use func(context.Context, profiles.Store) error) error {
@@ -139,7 +146,7 @@ func (c *settings) add() *cobra.Command {
 }
 
 func (c *settings) remove() *cobra.Command {
-	var yes bool
+	var yes, retainHistory bool
 	cmd := &cobra.Command{
 		Use: "remove <profile>", Short: "Delete a profile and its local session", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -147,11 +154,18 @@ func (c *settings) remove() *cobra.Command {
 				return errors.New("add --yes to confirm deletion of the local profile, session and cache")
 			}
 			return c.modify(cmd, func(ctx context.Context, store profiles.Store) error {
-				return store.Remove(ctx, args[0])
+				preferences, err := store.LoadDashboardSettings(ctx)
+				if err != nil {
+					return err
+				}
+				svc := profiles.Service{Store: store, History: store.HistoryManager(preferences.History, "")}
+				defer closeHistory(cmd, svc)
+				return svc.RemoveWithHistory(ctx, args[0], retainHistory)
 			})
 		},
 	}
-	cmd.Flags().BoolVar(&yes, "yes", false, "Confirm local profile deletion")
+	cmd.Flags().BoolVar(&yes, "yes", false, "Confirm local profile and associated history deletion")
+	cmd.Flags().BoolVar(&retainHistory, "retain-history", false, "Explicitly retain archived quota history after deleting the profile")
 	return cmd
 }
 
@@ -187,6 +201,7 @@ func (c *settings) login() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer closeHistory(cmd, svc)
 			fmt.Fprintln(cmd.ErrOrStderr(), "Complete Google sign-in in your browser. Press Ctrl+C to cancel.")
 			ctx, cancel := context.WithTimeout(cmd.Context(), loginTimeout)
 			defer cancel()
@@ -222,6 +237,7 @@ func (c *settings) migrate() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer closeHistory(cmd, svc)
 			ctx, cancel := context.WithTimeout(cmd.Context(), c.timeout)
 			defer cancel()
 			if err := svc.MigrateFrom(ctx, source, names); err != nil {
@@ -244,6 +260,7 @@ func (c *settings) quota(force bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer closeHistory(cmd, svc)
 			results, err := svc.Query(cmd.Context(), names, force)
 			if err != nil {
 				return err
@@ -291,6 +308,7 @@ func (c *settings) watch() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer closeHistory(cmd, svc)
 			return dashboard.Watch(cmd.Context(), svc, names, interval, agyVersion)
 		},
 	}
@@ -307,6 +325,7 @@ func (c *settings) doctor() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer closeHistory(cmd, svc)
 			fmt.Fprintf(cmd.OutOrStdout(), "gq %s · agy %s\nProtected Windows profile directory: %s\n", buildinfo.Current().Version, agyVersion, svc.Root)
 			names, err := svc.List(cmd.Context())
 			if err != nil {

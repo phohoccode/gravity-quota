@@ -41,7 +41,11 @@ func (m manager) View() string {
 	if layout.statusY > 2 && m.ready() {
 		place(2, m.summary(t))
 	}
-	if m.panel == overview {
+	if m.panel == analyticsPanel {
+		for i, line := range m.analyticsView(t, layout.body) {
+			place(layout.body.y+i, line)
+		}
+	} else if m.panel == overview {
 		body := m.overviewView(t, layout.body)
 		for i, line := range body {
 			place(layout.body.y+i, line)
@@ -147,6 +151,12 @@ func (m manager) status(t theme, width int) string {
 		left = t.warning.Render("Last quota refresh did not complete")
 	default:
 		left = "Ready"
+		if m.svc.History != nil {
+			health := m.svc.History.Health()
+			if health.State == "degraded" {
+				left = t.warning.Render(fmt.Sprintf("History degraded (%d missed)", health.Missed))
+			}
+		}
 	}
 	if selected {
 		dataStatus, style := m.rowStatus(t, row)
@@ -290,6 +300,13 @@ func (m manager) dialog(t theme) (string, []string) {
 	var heading string
 	var body []string
 	switch m.panel {
+	case historyClearPrompt:
+		heading = "Clear quota history"
+		scope := "Selected account"
+		if m.clearAllHistory {
+			scope = "All accounts, including archived history"
+		}
+		body = []string{t.strong.Render(scope), "", t.warning.Render("Quota history will be deleted transactionally."), t.text.Render("Profiles and sign-in credentials are not changed."), t.muted.Render("Logical deletion is not secure forensic erasure."), "", t.muted.Render("A changes selected/all scope.")}
 	case installPrompt:
 		heading = "Install Antigravity"
 		body = []string{t.strong.Render("Get the official CLI from Google"), "",
@@ -326,6 +343,11 @@ func (m manager) dialog(t theme) (string, []string) {
 		body = []string{t.strong.Render("Remove " + m.target + " from GravityQuota?"), "",
 			t.danger.Render("This deletes its local sign-in and saved quota."),
 			t.muted.Render("Your Google account stays active.")}
+		choice := "Delete associated history"
+		if m.retainHistory {
+			choice = "Keep archived history"
+		}
+		body = append(body, "", t.text.Render("History: "+choice), t.muted.Render("H changes the history choice."))
 	case settingsPanel:
 		heading = "Settings"
 		glyphs := "Automatic"
@@ -341,6 +363,19 @@ func (m manager) dialog(t theme) (string, []string) {
 			initial = "Off"
 		}
 		settings := []string{"Automatic refresh    " + refreshModeLabel(m.draft.Mode), "Fixed interval       " + m.draft.Interval.String(), "Initial refresh      " + initial, "Terminal characters  " + glyphs, "Color mode           " + color}
+		enabled := "Disabled"
+		if m.draft.History.Enabled {
+			enabled = "Enabled"
+		}
+		retention := fmt.Sprintf("%d days", m.draft.History.RetentionDays)
+		if m.draft.History.RetentionDays == 0 {
+			retention = "Unlimited (explicit choice)"
+		}
+		forecast := "Disabled"
+		if m.draft.History.Forecast {
+			forecast = "Enabled"
+		}
+		settings = append(settings, "History collection   "+enabled, "History retention    "+retention, "History default range "+m.draft.History.DefaultRange.String(), "Quota forecast       "+forecast)
 		for i, line := range settings {
 			if i == m.settingIndex {
 				body = append(body, t.selected.Render(pad(t.glyph("▌ ", "> ")+line, 38)))
@@ -349,6 +384,11 @@ func (m manager) dialog(t theme) (string, []string) {
 			}
 		}
 		body = append(body, "", t.muted.Render("Automatic uses the best character set for your terminal."))
+		if m.analytics.stats != nil {
+			stats := m.analytics.stats
+			body = append(body, t.muted.Render(fmt.Sprintf("History: %d observations; %.1f MB incl. WAL", stats.Observations, float64(stats.DatabaseBytes+stats.WALBytes)/(1<<20))))
+		}
+		body = append(body, t.muted.Render("F4 Analytics / Export   C Clear history"))
 	case aboutPanel:
 		heading = "About " + buildinfo.ProductName
 		lines := m.aboutLines()
@@ -364,6 +404,7 @@ func (m manager) dialog(t theme) (string, []string) {
 			"R              Refresh selected account",
 			"Shift+R        Refresh all accounts",
 			"F3             About GravityQuota",
+			"F4             Local quota history and analytics",
 			"Q              Quit"}
 		if !m.watchOnly {
 			body = append(body, "A / L          Add an account or sign in",
@@ -372,7 +413,7 @@ func (m manager) dialog(t theme) (string, []string) {
 	default:
 		return m.landing(t)
 	}
-	if m.confirmation != nil && m.busy == "" && (m.panel == installPrompt || m.panel == removePrompt) {
+	if m.confirmation != nil && m.busy == "" && (m.panel == installPrompt || m.panel == removePrompt || m.panel == historyClearPrompt) {
 		body = append(body, strings.Split(strings.TrimSpace(m.confirmation.View()), "\n")...)
 	}
 	if m.issue != "" {

@@ -23,7 +23,7 @@ const (
 // These string variables can be set using -X gravityquota/internal/buildinfo.Name=value.
 // The copyright year is deliberately fixed, never derived from the runtime clock.
 var (
-	Version      = "0.2.0"
+	Version      = "0.4.0"
 	BuildDate    = "unknown"
 	GitCommit    = "unknown"
 	BuildChannel = "development"

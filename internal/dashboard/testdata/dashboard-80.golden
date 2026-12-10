@@ -1,4 +1,4 @@
-  GQ   GravityQuota v0.2.0  © 2026 phohoccode              ● Antigravity 1.5.27
+  GQ   GravityQuota v0.4.0  © 2026 phohoccode              ● Antigravity 1.5.27
 ────────────────────────────────────────────────────────────────────────────────
  2 accounts    2 active    0 need sign-in    0 low quota
 
@@ -6,7 +6,7 @@
 │ ▌ profile-1                                                             Live │
 │   profile-2                                                           Cached │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-╭─ Quota  1-11/17 ─────────────────────────────────────────────────────────────╮
+╭─ Quota  1-10/17 ─────────────────────────────────────────────────────────────╮
 │ profile-1                                                               Live │
 │                                                                              │
 │ Limit               Progress        Remaining  Reset at      Resets in       │
@@ -17,8 +17,8 @@
 │                                                                              │
 │ Provider long-window allocation                                              │
 │ Weekly budget       ██████░░░░░░        50.0%  Dec 09 07:00  30s             │
-│                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  Ready                                                           Live  07:00:00
  / Find   R Refresh Account   Shift+R Refresh All   A Add   L Sign in
- N Rename   D Remove   S Settings   O Overview   Tab Focus   ? Help   Q Quit
+ N Rename   D Remove   S Settings   O Overview   F4 Analytics   Tab Focus
+ ? Help   Q Quit

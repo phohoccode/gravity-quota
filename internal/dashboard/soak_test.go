@@ -56,6 +56,12 @@ func TestMockLongRunningSoak(t *testing.T) {
 	client := &soakClient{}
 	svc := profiles.Service{Store: store, Client: client, Timeout: 10 * time.Second, TTL: time.Minute, Workers: 1}
 	ctx := context.Background()
+	preferences, err := store.LoadDashboardSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.History = store.HistoryManager(preferences.History, "mock-soak")
+	t.Cleanup(func() { _ = svc.CloseHistory() })
 	if err := svc.Add(ctx, "soak-profile"); err != nil {
 		t.Fatal(err)
 	}
@@ -119,6 +125,19 @@ func TestMockLongRunningSoak(t *testing.T) {
 			frameStarted := time.Now()
 			view := m.View()
 			viewDuration := time.Since(frameStarted)
+			// Exercise the actual local History query and all four chart renderers.
+			// The provider is a mock; these are not live Google observations.
+			am, load := m.openAnalytics()
+			if load != nil {
+				am, _ = am.update(load())
+			}
+			if am.analytics.issue != "" {
+				t.Fatalf("mock History query: %s", am.analytics.issue)
+			}
+			for mode := range historyModes {
+				am.analytics.mode = mode
+				_ = am.View()
+			}
 			if strings.Contains(view, "private diagnostic") || !strings.Contains(view, "soak-profile") {
 				t.Fatal("mock dashboard render is missing the selected profile or exposed a diagnostic")
 			}

@@ -2,6 +2,7 @@ package profiles
 
 import (
 	"context"
+	cryptorand "crypto/rand"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"gravityquota/internal/agy"
+	"gravityquota/internal/history"
 )
 
 var ErrAccountChanged = errors.New("account differs from the identity bound to this profile; sign in with the original account")
@@ -28,6 +30,7 @@ type quotaClient interface {
 }
 
 type Service struct {
+	History *history.Manager
 	Store
 	Client  quotaClient
 	Timeout time.Duration
@@ -144,15 +147,22 @@ func (s Service) SignIn(ctx context.Context, name string, progress func(SignInPh
 			}
 		}
 		state = State{
-			ID:      state.ID,
-			Binding: identity, SessionStamp: newStamp, Snapshot: result.Snapshot, LastError: result.Error,
+			HistoryGeneration: cryptorand.Text(),
+			ID:                state.ID,
+			Binding:           identity, SessionStamp: newStamp, Snapshot: result.Snapshot, LastError: result.Error,
 			ImportedFrom: state.ImportedFrom, MigrationID: state.MigrationID,
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		result.ID = state.ID
-		return commitSignIn(p, stage, stamp, backup, state)
+		if err := commitSignIn(p, stage, stamp, backup, state); err != nil {
+			return err
+		}
+		if result.Status == Live && result.Snapshot != nil && s.History != nil {
+			s.History.Record(state.ID, p.Name, state.HistoryGeneration, *result.Snapshot)
+		}
+		return nil
 	})
 	return result, err
 }
@@ -205,9 +215,16 @@ func (s Service) fetch(ctx context.Context, p Profile, state *State) (Result, er
 	if stamp == "" {
 		return Result{}, agy.ErrIsolation
 	}
+	generation := state.HistoryGeneration
+	// Usage has verified the bound identity. Token metadata changes keep the
+	// generation; explicit sign-in creates a new one in the staged commit.
+	if generation == "" {
+		generation = cryptorand.Text()
+	}
 	*state = State{
-		ID:      state.ID,
-		Binding: identity, SessionStamp: stamp, Snapshot: &snapshot,
+		HistoryGeneration: generation,
+		ID:                state.ID,
+		Binding:           identity, SessionStamp: stamp, Snapshot: &snapshot,
 		ImportedFrom: state.ImportedFrom, MigrationID: state.MigrationID,
 	}
 	if err := p.Save(*state); err != nil {
@@ -277,6 +294,9 @@ func (s Service) lookupExpected(parent context.Context, name, expectedID string,
 		live, err := s.fetch(ctx, p, &state)
 		if err == nil {
 			result = live
+			if live.Snapshot != nil && s.History != nil {
+				s.History.Record(state.ID, p.Name, state.HistoryGeneration, *live.Snapshot)
+			}
 			return nil
 		}
 		if parent.Err() != nil {
@@ -286,8 +306,9 @@ func (s Service) lookupExpected(parent context.Context, name, expectedID string,
 		if errors.Is(err, agy.ErrAuthentication) || errors.Is(err, ErrAccountChanged) {
 			result.NeedsLogin = true
 			return errors.Join(err, stampErr, p.Save(State{
-				ID:      state.ID,
-				Binding: state.Binding, SessionStamp: stampAfter, LastError: err.Error(), NeedsLogin: true, ImportedFrom: state.ImportedFrom,
+				HistoryGeneration: state.HistoryGeneration,
+				ID:                state.ID,
+				Binding:           state.Binding, SessionStamp: stampAfter, LastError: err.Error(), NeedsLogin: true, ImportedFrom: state.ImportedFrom,
 			}))
 		}
 		trusted = trusted && stampErr == nil && stampAfter == stamp && !errors.Is(err, agy.ErrIsolation)

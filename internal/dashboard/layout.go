@@ -119,6 +119,10 @@ func (m manager) bindings() []binding {
 		return []binding{enter("Apply"), special(tea.KeyEsc, "Esc", "Clear"), hint("Up/Down", "Select")}
 	}
 	switch m.panel {
+	case analyticsPanel:
+		return []binding{back, special(tea.KeyTab, "Tab", "Control"), hint("Left/Right", "Change"), hint("1-6", "Range"), action('e', "Export"), action('s', "Settings"), action('c', "Clear"), quit}
+	case historyClearPrompt:
+		return []binding{enter("Confirm"), hint("Left/Right", "Choose"), action('a', "Scope"), back}
 	case installPrompt:
 		y := enter("Confirm")
 		y.disabled, back.disabled = m.busy != "", m.busy != ""
@@ -173,6 +177,6 @@ func (m manager) bindings() []binding {
 		}
 		items = append(items, action('s', "Settings"))
 	}
-	items = append(items, action('o', "Overview"), special(tea.KeyTab, "Tab", "Focus"), help, quit)
+	items = append(items, action('o', "Overview"), special(tea.KeyF4, "F4", "Analytics"), special(tea.KeyTab, "Tab", "Focus"), help, quit)
 	return items
 }

@@ -10,6 +10,29 @@ GravityQuota is an independent quota monitoring tool and is not affiliated with,
 
 Nhấn **F3** để mở About, **Esc** để quay lại. `gq version` và `gq --version` giữ output hiện tại; dùng `gq version --json` cho metadata có schema hoặc `gq version --verbose` cho thông tin sản phẩm/build đầy đủ.
 
+## Quota History & Analytics (0.4.0 preview)
+
+Nhấn **F4** để xem lịch sử cục bộ: Remaining quota, Observed decrease, Account comparison (tối đa 3) và Reset timeline. **Tab/Shift+Tab** chọn account/group/bucket/range/mode, **Left/Right** đổi lựa chọn, **1–6** đổi khoảng thời gian, **E** xuất CSV, **C** mở xác nhận clear, **S** mở Settings.
+
+Cài đặt cũ mặc định **History disabled**; chỉ private root mới tạo có mặc định enabled. Retention 30 ngày, có thể chủ động chọn 7/30/90/180/365 hoặc unlimited. Dữ liệu chỉ được ghi sau Live refresh đã xác minh phiên và lưu cache thành công. Không ghi từ cache/stale/failure/countdown; không có provider call hoặc scheduler thu thập riêng cho Analytics.
+
+```powershell
+gq history settings --enabled=true --retention 30
+gq history work --range 7d --json
+gq history series work --json
+gq analytics work --range 24h --json
+gq history stats --json
+gq history export work --range 7d --format csv --out work-history.csv
+gq history clear work --yes
+gq history settings --enabled=false
+```
+
+Database nằm trong `<data-dir>/data/history.db`, exports trong `<data-dir>/exports`; không hỗ trợ xuất vào thư mục tùy ý. Overwrite phải có `--overwrite`. `--profile-id` xem được archived history; `gq remove work --yes --retain-history` chủ động giữ dữ liệu sau khi xóa profile. Mặc định remove xóa lịch sử liên quan.
+
+Quota giảm được tính bằng **percentage points**, không suy ra tokens, prompts hoặc requests. Gaps/missing/generation/window boundaries cắt trend; không nội suy reset từ đồng hồ. Forecast là ước lượng dựa trên recent observations, có thể N/A và không phải bảo đảm. History không mã hóa database; clear là logical deletion, không forensic erase. Disable từ session khác được kiểm tra trước commit tiếp theo; commit đã qua kiểm tra có thể hoàn tất, mở lại TUI để bật lại collector đã dừng.
+
+Xem [kiến trúc](docs/analytics/ARCHITECTURE.md), [metrics](docs/analytics/ANALYTICS_METRICS.md), [retention](docs/analytics/DATA_RETENTION.md), [privacy](docs/analytics/PRIVACY.md) và [báo cáo kiểm chứng](docs/audit/QUOTA_HISTORY_ANALYTICS_REPORT.md). Với database lớn, explicit cleanup/check có thể cần `--timeout 10m`; maintenance có thể trả lỗi sau khi đã dọn một phần và chạy lại sẽ tiếp tục.
+
 ## Refresh quota
 
 - **R** (phím `r`): refresh account đang chọn. **Shift+R**: refresh toàn bộ account đã nạp, kể cả account bị bộ lọc ẩn.
@@ -31,7 +54,7 @@ GravityQuota (`gq`) là ứng dụng terminal trên Windows để theo dõi quot
 
 Cần Windows x64 và ổ NTFS cục bộ. Nếu đã có `gq.exe`, nhấp đúp để mở dashboard.
 
-Để build từ mã nguồn, cài Go 1.25 trở lên rồi chạy từ thư mục gốc của dự án trong PowerShell.
+Để build từ mã nguồn, cài Go 1.26 trở lên rồi chạy từ thư mục gốc của dự án trong PowerShell.
 
 ```powershell
 .\scripts\build-windows.ps1
@@ -41,7 +64,7 @@ Cần Windows x64 và ổ NTFS cục bộ. Nếu đã có `gq.exe`, nhấp đúp
 
 Script tạo `dist\gq.exe` cho `windows/amd64`. Nếu dùng Go portable, truyền đường dẫn đầy đủ bằng `-Go`.
 
-Pipeline mới tạo VERSIONINFO và build metadata từ `internal/buildinfo`, kiểm tra executable trong staging rồi mới thay artifact trước đó. Output kèm SHA-256, `buildinfo.json`, copyright, trạng thái license, bản đề xuất và third-party notices trong `dist/` và ZIP. Version mặc định vẫn là `0.2.0`; channel mặc định `development` không chứng nhận độ ổn định. Build tools được tải lúc build, không chạy lúc dùng ứng dụng. Executable chưa được ký Authenticode.
+Pipeline tạo VERSIONINFO và build metadata từ `internal/buildinfo`, kiểm tra executable trong staging rồi mới thay artifact trước đó. Output kèm SHA-256, `buildinfo.json`, copyright, trạng thái license, bản đề xuất và third-party notices trong `dist/` và ZIP. Version mặc định là `0.4.0`; channel mặc định `development` không chứng nhận độ ổn định. Build tools được tải lúc build, không chạy lúc dùng ứng dụng. Executable chưa được ký Authenticode.
 
 Chưa có icon chính thức được phê duyệt. Khi có asset hợp lệ, dùng `-Icon <approved.ico>`; xem [yêu cầu icon](docs/assets/ICON_REQUIREMENTS.md). Có thể dùng `SOURCE_DATE_EPOCH` để cố định thời gian build. Không sửa tài liệu license thành giấy phép có hiệu lực trước khi chủ sở hữu phê duyệt.
 

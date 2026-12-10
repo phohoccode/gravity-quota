@@ -19,6 +19,7 @@ import (
 
 	"gravityquota/internal/agy"
 	"gravityquota/internal/buildinfo"
+	"gravityquota/internal/history"
 	"gravityquota/internal/profiles"
 )
 
@@ -65,9 +66,17 @@ func runManager(ctx context.Context, m manager) error {
 		//lint:ignore SA2001 This lock barrier waits for the active worker before leaving the TUI.
 		m.jobs.Unlock()
 	}()
-	_, err = tea.NewProgram(m, tea.WithOutput(os.Stdout), tea.WithAltScreen(), tea.WithReportFocus(), tea.WithMouseCellMotion(), tea.WithContext(ctx)).Run()
-	if ctx.Err() != nil {
-		return ctx.Err()
+	finalModel, err := tea.NewProgram(m, tea.WithOutput(os.Stdout), tea.WithAltScreen(), tea.WithReportFocus(), tea.WithMouseCellMotion(), tea.WithContext(ctx)).Run()
+	contextErr := ctx.Err()
+	cancel()
+	m.jobs.Lock()
+	//lint:ignore SA2001 Wait for refresh workers before closing their collector.
+	m.jobs.Unlock()
+	if final, ok := finalModel.(manager); ok {
+		_ = final.svc.CloseHistory()
+	}
+	if contextErr != nil {
+		return contextErr
 	}
 	return err
 }
@@ -85,6 +94,8 @@ const (
 	shortcuts
 	overview
 	aboutPanel
+	analyticsPanel
+	historyClearPrompt
 )
 
 type manager struct {
@@ -111,9 +122,12 @@ type manager struct {
 	preferences, draft          profiles.DashboardSettings
 	settingIndex                int
 	confirmation                *huh.Confirm
+	retainHistory               bool
 	auth                        authentication
 	aboutOffset                 int
 	aboutReturn                 panel
+	analytics                   analyticsState
+	clearAllHistory             bool
 	overviewOffset              int
 	now                         time.Time
 	width, height               int
@@ -139,7 +153,7 @@ func newManager(options ManagementOptions) manager {
 		options: options, renderer: r, monochrome: monochrome, plainTerminal: asciiTerminal(),
 		spinner: spinner.New(spinner.WithSpinner(spinner.Spinner{Frames: []string{"|", "/", "-", "\\"}, FPS: time.Second / 8})),
 		input:   input, search: search, selected: -1, now: time.Now(),
-		preferences: profiles.DashboardSettings{Interval: profiles.DefaultRefreshInterval, Mode: "adaptive"},
+		preferences: profiles.DashboardSettings{Interval: profiles.DefaultRefreshInterval, Mode: "adaptive", History: history.DefaultConfig(false)},
 	}
 }
 
@@ -152,6 +166,7 @@ type loaded struct {
 }
 
 type setupResult struct {
+	history                              *history.Manager
 	rows                                 []profiles.Result
 	store                                profiles.Store
 	client                               agy.Client
@@ -162,7 +177,10 @@ type setupResult struct {
 }
 
 type installResult struct{ err error }
-type preferencesSaved struct{ err error }
+type preferencesSaved struct {
+	err     error
+	history *history.Manager
+}
 type accountChange struct {
 	result profiles.Result
 	form   panel
@@ -207,6 +225,7 @@ func (m manager) job(limit time.Duration, work func(context.Context) tea.Msg) te
 
 func (m manager) setup() tea.Cmd {
 	return m.job(m.options.Timeout, func(ctx context.Context) tea.Msg {
+		_ = m.svc.CloseHistory()
 		var result setupResult
 		result.store, result.storageErr = profiles.Open(m.options.Root)
 		if result.storageErr == nil {
@@ -217,6 +236,7 @@ func (m manager) setup() tea.Cmd {
 			svc := profiles.Service{Store: result.store, TTL: m.options.TTL}
 			result.rows, result.storageErr = svc.CachedResults(ctx, result.names)
 			result.client, result.version, result.dependencyErr = agy.Ready(ctx, m.options.Binary)
+			result.history = result.store.HistoryManager(result.preferences.History, result.version)
 		}
 		return result
 	})
@@ -247,7 +267,7 @@ func (m manager) change(form panel, name string) tea.Cmd {
 		case renameForm:
 			err = m.svc.Rename(ctx, m.target, name)
 		case removePrompt:
-			err = m.svc.Remove(ctx, name)
+			err = m.svc.RemoveWithHistory(ctx, name, m.retainHistory)
 		}
 		var row profiles.Result
 		if err == nil && form != removePrompt {
@@ -263,7 +283,11 @@ func (m manager) change(form panel, name string) tea.Cmd {
 
 func (m manager) savePreferences() tea.Cmd {
 	return m.job(m.options.Timeout, func(ctx context.Context) tea.Msg {
-		return preferencesSaved{err: m.svc.SaveDashboardSettings(ctx, m.draft)}
+		if err := m.svc.SaveDashboardSettings(ctx, m.draft); err != nil {
+			return preferencesSaved{err: err}
+		}
+		_ = m.svc.CloseHistory()
+		return preferencesSaved{history: m.svc.Store.HistoryManager(m.draft.History, m.providerVersion)}
 	})
 }
 
@@ -304,7 +328,7 @@ func (m manager) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	metadataNavigation := false
 	switch msg.(type) {
 	case tea.KeyMsg, tea.MouseMsg:
-		metadataNavigation = m.panel == aboutPanel || next.panel == aboutPanel
+		metadataNavigation = localPanel(m.panel) || localPanel(next.panel)
 	}
 	switch msg.(type) {
 	case tick, tea.KeyMsg, tea.MouseMsg, tea.FocusMsg, tea.BlurMsg, setupResult, loaded, refreshed, accountChange, preferencesSaved, signInEvent:
@@ -363,10 +387,54 @@ func (m manager) update(msg tea.Msg) (manager, tea.Cmd) {
 		}
 	case tick:
 		m.now = time.Time(msg)
+		if m.panel == analyticsPanel && !m.analytics.loading && m.svc.History != nil && m.svc.History.Health().Written != m.analytics.lastWritten {
+			return m, tea.Batch(m.clock(), m.loadAnalytics())
+		}
 		return m, m.clock()
+	case analyticsLoaded:
+		if msg.generation == m.analytics.generation {
+			m.analytics.loading = false
+			if msg.err != nil {
+				switch {
+				case errors.Is(msg.err, history.ErrTruncated):
+					m.analytics.issue = "History query reached its safety limit; choose a smaller range."
+				case errors.Is(msg.err, context.DeadlineExceeded):
+					m.analytics.issue = "History query timed out; choose a smaller range."
+				case errors.Is(msg.err, context.Canceled):
+					m.analytics.issue = "History query canceled."
+				default:
+					m.analytics.issue = "Local history could not be read; check storage or run maintenance."
+				}
+			} else {
+				cancel := m.analytics.cancel
+				m.analytics = msg.state
+				m.analytics.loading = false
+				m.analytics.cancel = cancel
+			}
+		}
+	case historyStatsLoaded:
+		if msg.err == nil {
+			m.analytics.stats = &msg.stats
+		}
+	case historyExported:
+		if msg.err != nil {
+			m.analytics.notice = "Export failed; existing files were preserved."
+		} else {
+			m.analytics.notice = "Exported locally: " + msg.path
+		}
+	case historyCleared:
+		m.busy = ""
+		m.panel = analyticsPanel
+		m.analytics.reports = nil
+		if msg.err != nil {
+			m.analytics.issue = "History could not be cleared. Credentials were not changed."
+			return m, nil
+		}
+		m.analytics.notice = "History cleared. This is logical deletion, not forensic erasure."
+		return m, m.loadAnalytics()
 	case setupResult:
 		previous, _ := m.account()
-		m.svc = profiles.Service{Store: msg.store, Client: msg.client, Timeout: m.options.Timeout, TTL: m.options.TTL, Workers: m.options.Workers}
+		m.svc = profiles.Service{Store: msg.store, Client: msg.client, Timeout: m.options.Timeout, TTL: m.options.TTL, Workers: m.options.Workers, History: msg.history}
 		m.storageErr, m.dependencyErr, m.providerVersion = msg.storageErr, msg.dependencyErr, msg.version
 		if msg.preferences.Interval > 0 {
 			m.preferences = msg.preferences
@@ -405,6 +473,9 @@ func (m manager) update(msg tea.Msg) (manager, tea.Cmd) {
 			m.issue = "Preferences could not be saved. Try again or press Esc to go back."
 		} else {
 			m.preferences, m.panel, m.notice = m.draft, accounts, "Preferences saved."
+			if msg.history != nil {
+				m.svc.History = msg.history
+			}
 			if m.schedule != nil {
 				for _, p := range m.schedule.Profiles {
 					p.Pending = -1

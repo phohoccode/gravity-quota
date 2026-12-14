@@ -142,7 +142,7 @@ func TestSearchMouseAndQuotaScroll(t *testing.T) {
 	}
 	layout := m.layout()
 	first, ok := layout.footerKey(1, layout.statusY+1)
-	if !ok || first.String() != "/" {
+	if !ok || first.String() != "r" {
 		t.Fatal("footer binding was not clickable")
 	}
 }

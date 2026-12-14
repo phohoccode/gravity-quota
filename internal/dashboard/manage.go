@@ -18,9 +18,11 @@ import (
 	"github.com/muesli/termenv"
 
 	"gravityquota/internal/agy"
+	"gravityquota/internal/alerts"
 	"gravityquota/internal/buildinfo"
 	"gravityquota/internal/history"
 	"gravityquota/internal/profiles"
+	"gravityquota/internal/tray"
 )
 
 type ManagementOptions struct {
@@ -40,6 +42,11 @@ func Manage(ctx context.Context, options ManagementOptions) error {
 func Watch(ctx context.Context, svc profiles.Service, names []string, interval time.Duration, providerVersion string) error {
 	m := newManager(ManagementOptions{})
 	m.svc, m.names, m.providerVersion = svc, names, providerVersion
+	if svc.Store.Root != "" {
+		if settings, err := svc.Store.LoadDashboardSettings(ctx); err == nil {
+			m.preferences = settings
+		}
+	}
 	m.preferences.Interval = interval
 	m.preferences.Mode = "fixed"
 	m.watchOnly, m.busy = true, "Loading quota"
@@ -47,6 +54,9 @@ func Watch(ctx context.Context, svc profiles.Service, names []string, interval t
 }
 
 func runManager(ctx context.Context, m manager) error {
+	if m.notifier == nil {
+		m.notifier = alerts.NotifierFunc(alerts.SendToast)
+	}
 	output := termenv.NewOutput(os.Stdout)
 	restore, err := termenv.EnableVirtualTerminalProcessing(output)
 	if err == nil && restore != nil {
@@ -96,6 +106,7 @@ const (
 	aboutPanel
 	analyticsPanel
 	historyClearPrompt
+	actionsMenu
 )
 
 type manager struct {
@@ -104,6 +115,7 @@ type manager struct {
 	schedule                    *scheduler
 	options                     ManagementOptions
 	svc                         profiles.Service
+	notifier                    alerts.Notifier
 	names                       []string
 	watchOnly                   bool
 	providerVersion             string
@@ -121,6 +133,7 @@ type manager struct {
 	spinner                     spinner.Model
 	preferences, draft          profiles.DashboardSettings
 	settingIndex                int
+	actionIndex                 int
 	confirmation                *huh.Confirm
 	retainHistory               bool
 	auth                        authentication
@@ -153,7 +166,7 @@ func newManager(options ManagementOptions) manager {
 		options: options, renderer: r, monochrome: monochrome, plainTerminal: asciiTerminal(),
 		spinner: spinner.New(spinner.WithSpinner(spinner.Spinner{Frames: []string{"|", "/", "-", "\\"}, FPS: time.Second / 8})),
 		input:   input, search: search, selected: -1, now: time.Now(),
-		preferences: profiles.DashboardSettings{Interval: profiles.DefaultRefreshInterval, Mode: "adaptive", History: history.DefaultConfig(false)},
+		preferences: profiles.DashboardSettings{Interval: profiles.DefaultRefreshInterval, Mode: "adaptive", History: history.DefaultConfig(false), Alerts: alerts.DefaultConfig()},
 	}
 }
 
@@ -177,6 +190,8 @@ type setupResult struct {
 }
 
 type installResult struct{ err error }
+type alertTestResult struct{ err error }
+type trayLaunchResult struct{ err error }
 type preferencesSaved struct {
 	err     error
 	history *history.Manager
@@ -371,6 +386,7 @@ func (m manager) update(msg tea.Msg) (manager, tea.Cmd) {
 					break
 				}
 			}
+			return m, m.evaluateAlertsCmd(m.rows)
 		}
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -448,8 +464,28 @@ func (m manager) update(msg tea.Msg) (manager, tea.Cmd) {
 		}
 		m.rows = make([]profiles.Result, 0, len(msg.names))
 		m.rows = msg.rows
-		m.selectName(previous.Name)
+		targetName := previous.Name
+		if targetName == "" {
+			targetName = m.preferences.TrayFocus
+		}
+		m.selectName(targetName)
 		m.busy = ""
+		return m, m.evaluateAlertsCmd(m.rows)
+	case alertTestResult:
+		m.busy = ""
+		if msg.err != nil {
+			m.issue = "Test alert failed: " + msg.err.Error()
+		} else {
+			m.issue = ""
+			m.notice = "Test notification sent."
+		}
+	case trayLaunchResult:
+		m.busy = ""
+		if msg.err != nil {
+			m.issue = "Could not start system tray: " + msg.err.Error()
+			return m, nil
+		}
+		return m, tea.Quit
 	case installResult:
 		m.busy = ""
 		if msg.err != nil {
@@ -466,6 +502,7 @@ func (m manager) update(msg tea.Msg) (manager, tea.Cmd) {
 			previous, _ := m.account()
 			m.rows = msg.results
 			m.selectName(previous.Name)
+			return m, m.evaluateAlertsCmd(m.rows)
 		}
 	case accountChange:
 		return m.changed(msg)
@@ -536,4 +573,71 @@ func (m manager) changed(msg accountChange) (manager, tea.Cmd) {
 
 func (m *manager) sortProfiles() {
 	slices.SortFunc(m.rows, func(a, b profiles.Result) int { return strings.Compare(a.Name, b.Name) })
+}
+
+func (m manager) evaluateAlertsCmd(rows []profiles.Result) tea.Cmd {
+	if m.svc.Store.Root == "" || len(rows) == 0 || m.notifier == nil {
+		return nil
+	}
+	snapshot := slices.Clone(rows)
+	cfg := m.preferences.Alerts
+	store := m.svc.Store
+	notifier := m.notifier
+	return m.job(15*time.Second, func(ctx context.Context) tea.Msg {
+		events, err := store.EvaluateAlerts(ctx, cfg, time.Now(), snapshot)
+		if err != nil || len(events) == 0 {
+			return nil
+		}
+		title, body := alerts.FormatToast(events)
+		if title != "" || body != "" {
+			_ = notifier.Notify(ctx, title, body)
+		}
+		return nil
+	})
+}
+
+func (m manager) sendTestAlert() tea.Cmd {
+	notifier := m.notifier
+	if notifier == nil {
+		notifier = alerts.NotifierFunc(alerts.SendToast)
+	}
+	return m.job(15*time.Second, func(ctx context.Context) tea.Msg {
+		err := notifier.Notify(ctx, "GravityQuota · Test notification", "Desktop alerts are working on this device.")
+		return alertTestResult{err: err}
+	})
+}
+
+func (m manager) launchTray() tea.Cmd {
+	selectedName := ""
+	if row, ok := m.account(); ok {
+		selectedName = row.Name
+	}
+	opts := tray.Options{
+		Root:    m.options.Root,
+		Binary:  m.options.Binary,
+		Account: selectedName,
+		Timeout: m.options.Timeout,
+		TTL:     m.options.TTL,
+		Workers: m.options.Workers,
+		Detach:  true,
+	}
+	store := m.svc.Store
+	return m.job(15*time.Second, func(ctx context.Context) tea.Msg {
+		if store.Root != "" {
+			if settings, err := store.LoadDashboardSettings(ctx); err == nil {
+				settings.TrayFocus = selectedName
+				_ = store.SaveDashboardSettings(ctx, settings)
+			}
+			unlock, err := store.LockTray(ctx)
+			if errors.Is(err, profiles.ErrTrayRunning) {
+				tray.NotifyReload(store.Root)
+				return trayLaunchResult{}
+			}
+			if err != nil {
+				return trayLaunchResult{err: err}
+			}
+			unlock()
+		}
+		return trayLaunchResult{err: tray.LaunchDetached(opts)}
+	})
 }

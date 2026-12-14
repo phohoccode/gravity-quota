@@ -44,7 +44,7 @@ type analyticsLoaded struct {
 type historyCleared struct{ err error }
 
 func localPanel(p panel) bool {
-	return p == aboutPanel || p == analyticsPanel || p == historyClearPrompt || p == settingsPanel
+	return p == aboutPanel || p == actionsMenu || p == analyticsPanel || p == historyClearPrompt || p == settingsPanel
 }
 
 func (m manager) openAnalytics() (manager, tea.Cmd) {

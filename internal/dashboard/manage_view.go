@@ -125,8 +125,17 @@ func (m manager) summary(t theme) string {
 			low++
 		}
 	}
-	return fmt.Sprintf(" %s accounts    %s active    %s need sign-in    %s low quota",
-		t.strong.Render(fmt.Sprint(len(m.rows))), t.success.Render(fmt.Sprint(active)), t.warning.Render(fmt.Sprint(signIn)), t.warning.Render(fmt.Sprint(low)))
+	var alertsBadge string
+	switch {
+	case !m.preferences.Alerts.Enabled:
+		alertsBadge = t.muted.Render("Alerts off")
+	case m.preferences.Alerts.IsMuted(m.now):
+		alertsBadge = t.warning.Render("Alerts muted")
+	default:
+		alertsBadge = t.success.Render("Alerts on")
+	}
+	return fmt.Sprintf(" %s accounts    %s active    %s need sign-in    %s low quota    %s",
+		t.strong.Render(fmt.Sprint(len(m.rows))), t.success.Render(fmt.Sprint(active)), t.warning.Render(fmt.Sprint(signIn)), t.warning.Render(fmt.Sprint(low)), alertsBadge)
 }
 
 func (m manager) status(t theme, width int) string {
@@ -375,25 +384,60 @@ func (m manager) dialog(t theme) (string, []string) {
 		if m.draft.History.Forecast {
 			forecast = "Enabled"
 		}
-		settings = append(settings, "History collection   "+enabled, "History retention    "+retention, "History default range "+m.draft.History.DefaultRange.String(), "Quota forecast       "+forecast)
-		for i, line := range settings {
+		settings = append(settings,
+			"History collection   "+enabled,
+			"History retention    "+retention,
+			"History default range "+m.draft.History.DefaultRange.String(),
+			"Quota forecast       "+forecast,
+			"Desktop alerts       "+m.draft.Alerts.StatusLabel(m.now),
+			fmt.Sprintf("Low quota alert      %d%%", m.draft.Alerts.LowThreshold),
+			"Quota reset alerts   "+boolLabel(m.draft.Alerts.NotifyReset),
+			"Sign-in alerts       "+boolLabel(m.draft.Alerts.NotifyAuth),
+		)
+		maxVisible := len(settings)
+		if m.height > 0 && m.height < 26 {
+			maxVisible = max(5, m.height-13)
+		}
+		start := 0
+		if len(settings) > maxVisible {
+			start = max(0, min(m.settingIndex-maxVisible/2, len(settings)-maxVisible))
+		}
+		end := min(len(settings), start+maxVisible)
+		for i := start; i < end; i++ {
+			line := settings[i]
 			if i == m.settingIndex {
-				body = append(body, t.selected.Render(pad(t.glyph("▌ ", "> ")+line, 38)))
+				body = append(body, t.selected.Render(pad(t.glyph("▌ ", "> ")+line, 40)))
 			} else {
 				body = append(body, t.text.Render("  "+line))
 			}
+		}
+		if len(settings) > maxVisible {
+			body = append(body, t.muted.Render(fmt.Sprintf("  Showing %d-%d of %d (Up/Down)", start+1, end, len(settings))))
 		}
 		body = append(body, "", t.muted.Render("Automatic uses the best character set for your terminal."))
 		if m.analytics.stats != nil {
 			stats := m.analytics.stats
 			body = append(body, t.muted.Render(fmt.Sprintf("History: %d observations; %.1f MB incl. WAL", stats.Observations, float64(stats.DatabaseBytes+stats.WALBytes)/(1<<20))))
 		}
-		body = append(body, t.muted.Render("F4 Analytics / Export   C Clear history"))
+		body = append(body, t.muted.Render("T Test alert   F4 Analytics / Export   C Clear history"))
 	case aboutPanel:
 		heading = "About " + buildinfo.ProductName
 		lines := m.aboutLines()
 		start := min(m.aboutOffset, max(0, len(lines)-1))
 		body = lines[start:]
+	case actionsMenu:
+		heading = "Actions"
+		if row, ok := m.account(); ok {
+			body = append(body, t.muted.Render("Selected account: "+row.Name), "")
+		}
+		for i, item := range m.actionItems() {
+			line := fmt.Sprintf("%-8s %s", item.shortcut, item.label)
+			if i == m.actionIndex {
+				body = append(body, t.selected.Render(pad(t.glyph("▌ ", "> ")+line, 38)))
+			} else {
+				body = append(body, t.text.Render("  "+line))
+			}
+		}
 	case shortcuts:
 		heading = "Keyboard shortcuts"
 		body = []string{"Up / Down      Select an account or scroll the focused pane",
@@ -407,8 +451,11 @@ func (m manager) dialog(t theme) (string, []string) {
 			"F4             Local quota history and analytics",
 			"Q              Quit"}
 		if !m.watchOnly {
-			body = append(body, "A / L          Add an account or sign in",
-				"N / D          Rename or remove an account", "S              Settings")
+			body = append(body, "M              Actions menu (Refresh All, Find, Add, Sign in, Rename, Remove)",
+				"A / L          Add an account or sign in",
+				"N / D          Rename or remove an account",
+				"S              Settings (refresh, history, alerts)",
+				"T              Minimize to Windows System Tray")
 		}
 	default:
 		return m.landing(t)
@@ -444,4 +491,11 @@ func (m manager) landing(t theme) (string, []string) {
 		return "Your accounts", []string{t.strong.Render("Add your first account"), "",
 			t.text.Render("Sign in with Google to see your remaining quota and when it resets.")}
 	}
+}
+
+func boolLabel(v bool) string {
+	if v {
+		return "Enabled"
+	}
+	return "Disabled"
 }

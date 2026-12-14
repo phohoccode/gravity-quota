@@ -153,9 +153,13 @@ func (m manager) bindings() []binding {
 	case settingsPanel:
 		save := enter("Save")
 		save.disabled = m.busy != ""
-		return []binding{save, hint("Up/Down", "Select"), hint("Left/Right", "Change"), special(tea.KeyF3, "F3", "About"), back}
+		testAlert := action('t', "Test alert")
+		testAlert.disabled = m.busy != ""
+		return []binding{save, hint("Up/Down", "Select"), hint("Left/Right", "Change"), testAlert, special(tea.KeyF3, "F3", "About"), back}
 	case aboutPanel:
 		return []binding{back, hint("Up/Down", "Scroll"), quit}
+	case actionsMenu:
+		return []binding{enter("Run"), hint("Up/Down", "Select"), back}
 	case shortcuts, overview:
 		return []binding{back, quit}
 	}
@@ -169,20 +173,26 @@ func (m manager) bindings() []binding {
 	if len(m.rows) == 0 && !m.watchOnly {
 		return []binding{enter("Add account"), action('s', "Settings"), help, quit}
 	}
-	refresh := action('r', "Refresh Account")
+	refresh := action('r', "Refresh")
 	refresh.disabled = m.busy != ""
-	all := action('R', "Refresh All")
-	all.caption = "Shift+R"
-	all.disabled = refresh.disabled
-	items := []binding{action('/', "Find"), refresh, all}
+	items := []binding{refresh}
 	if !m.watchOnly {
-		_, selected := m.account()
-		for _, b := range []binding{action('a', "Add"), action('l', "Sign in"), action('n', "Rename"), action('d', "Remove")} {
-			b.disabled = m.busy != "" || (!selected && b.caption != "A")
-			items = append(items, b)
+		row, selected := m.account()
+		if selected && row.NeedsLogin {
+			signIn := action('l', "Sign in")
+			signIn.disabled = m.busy != ""
+			items = append(items, signIn)
 		}
-		items = append(items, action('s', "Settings"))
+		menu := action('m', "Actions")
+		menu.disabled = m.busy != ""
+		items = append(items, menu)
 	}
-	items = append(items, action('o', "Overview"), special(tea.KeyF4, "F4", "Analytics"), special(tea.KeyTab, "Tab", "Focus"), help, quit)
+	items = append(items, action('o', "Overview"), special(tea.KeyF4, "F4", "Analytics"))
+	if !m.watchOnly {
+		trayAction := action('t', "Tray")
+		trayAction.disabled = m.busy != ""
+		items = append(items, trayAction, action('s', "Settings"))
+	}
+	items = append(items, help, quit)
 	return items
 }

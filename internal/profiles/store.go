@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"gravityquota/internal/agy"
+	"gravityquota/internal/alerts"
 	"gravityquota/internal/history"
 )
 
@@ -122,6 +123,8 @@ func (s Store) List(ctx context.Context) ([]string, error) {
 
 type DashboardSettings struct {
 	History     history.Config
+	Alerts      alerts.Config
+	TrayFocus   string
 	Mode        string
 	SkipInitial bool
 	Interval    time.Duration
@@ -131,6 +134,8 @@ type DashboardSettings struct {
 
 type dashboardSettingsFile struct {
 	History         *history.Config `json:"quota_history,omitempty"`
+	Alerts          *alerts.Config  `json:"alerts,omitempty"`
+	TrayFocus       string          `json:"tray_focus,omitempty"`
 	Mode            string          `json:"refresh_mode,omitempty"`
 	SkipInitial     bool            `json:"skip_initial_refresh,omitempty"`
 	RefreshInterval string          `json:"refresh_interval"`
@@ -139,7 +144,7 @@ type dashboardSettingsFile struct {
 }
 
 func (s Store) LoadDashboardSettings(ctx context.Context) (DashboardSettings, error) {
-	defaults := DashboardSettings{Interval: DefaultRefreshInterval, Mode: "adaptive", History: history.DefaultConfig(s.New)}
+	defaults := DashboardSettings{Interval: DefaultRefreshInterval, Mode: "adaptive", History: history.DefaultConfig(s.New), Alerts: alerts.DefaultConfig()}
 	unlock, err := s.lockMigration(ctx)
 	if err != nil {
 		return defaults, err
@@ -150,6 +155,7 @@ func (s Store) LoadDashboardSettings(ctx context.Context) (DashboardSettings, er
 	err = readPrivateJSON(path, &settings)
 	if errors.Is(err, os.ErrNotExist) {
 		settings.History = &defaults.History
+		settings.Alerts = &defaults.Alerts
 		settings.Mode = "adaptive"
 		settings.RefreshInterval = DefaultRefreshInterval.String()
 		return defaults, writePrivateJSON(path, settings)
@@ -174,7 +180,17 @@ func (s Store) LoadDashboardSettings(ctx context.Context) (DashboardSettings, er
 	if err := config.Validate(); err != nil {
 		return defaults, err
 	}
-	return DashboardSettings{History: config, Mode: settings.Mode, SkipInitial: settings.SkipInitial, Interval: interval, ASCII: settings.ASCII, Monochrome: settings.Monochrome}, nil
+	alertCfg := alerts.DefaultConfig()
+	if settings.Alerts != nil {
+		alertCfg = *settings.Alerts
+		if alertCfg.LowThreshold == 0 {
+			alertCfg.LowThreshold = alerts.DefaultConfig().LowThreshold
+		}
+	}
+	if err := alertCfg.Validate(); err != nil {
+		return defaults, err
+	}
+	return DashboardSettings{History: config, Alerts: alertCfg, TrayFocus: settings.TrayFocus, Mode: settings.Mode, SkipInitial: settings.SkipInitial, Interval: interval, ASCII: settings.ASCII, Monochrome: settings.Monochrome}, nil
 }
 
 func validRefreshMode(mode string) bool {
@@ -188,6 +204,17 @@ func (s Store) SaveDashboardSettings(ctx context.Context, settings DashboardSett
 	if err := settings.History.Validate(); err != nil {
 		return err
 	}
+	if settings.Alerts.LowThreshold == 0 {
+		defaults := alerts.DefaultConfig()
+		if !settings.Alerts.Enabled && !settings.Alerts.NotifyReset && !settings.Alerts.NotifyAuth && settings.Alerts.MutedUntil.IsZero() {
+			settings.Alerts = defaults
+		} else {
+			settings.Alerts.LowThreshold = defaults.LowThreshold
+		}
+	}
+	if err := settings.Alerts.Validate(); err != nil {
+		return err
+	}
 	if settings.Interval < 5*time.Second || !validRefreshMode(settings.Mode) {
 		return errors.New("dashboard refresh interval is invalid")
 	}
@@ -197,8 +224,10 @@ func (s Store) SaveDashboardSettings(ctx context.Context, settings DashboardSett
 	}
 	defer unlock()
 	return writePrivateJSON(filepath.Join(s.Root, "dashboard.json"), dashboardSettingsFile{
-		History: &settings.History,
-		Mode:    settings.Mode, SkipInitial: settings.SkipInitial,
+		History:   &settings.History,
+		Alerts:    &settings.Alerts,
+		TrayFocus: settings.TrayFocus,
+		Mode:      settings.Mode, SkipInitial: settings.SkipInitial,
 		RefreshInterval: settings.Interval.String(), ASCII: settings.ASCII, Monochrome: settings.Monochrome,
 	})
 }

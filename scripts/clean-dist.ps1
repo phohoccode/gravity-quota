@@ -58,7 +58,7 @@ foreach ($entry in $candidates) {
         if ($entry.Name -notin $generatedDirectories -and $entry.Name -notmatch '^\.staging-[0-9a-f]{32}$') {
             throw ('Unrecognized dist directory; inspect it before cleanup: ' + $entry.Name)
         }
-    } elseif ($entry.Name -notin $obsoleteFiles) {
+    } elseif ($entry.Name -notin $obsoleteFiles -and $entry.Name -notmatch '^GravityQuota-v[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?-windows-amd64\.zip$') {
         throw ('Unrecognized dist file; inspect it before cleanup: ' + $entry.Name)
     }
     Assert-CleanupTree $entry

@@ -62,11 +62,12 @@ jobs:
           Ứng dụng terminal (TUI/CLI) local-first giúp theo dõi quota còn lại, thời điểm reset và lịch sử tiêu thụ của nhiều tài khoản **Google Antigravity** trên Windows.
 
           ### Tính năng chính
+          - **Cảnh báo Windows Toast thông minh:** Tự động thông báo khi sắp hết/cạn quota (kèm gợi ý tài khoản dự phòng còn nhiều quota nhất), khi vừa reset hoặc khi hết phiên; chống spam 1 lần/chu kỳ reset và tự gom nhiều cảnh báo thành 1 Toast.
+          - **Windows System Tray (`T` / `gq tray -d`):** Thu gọn xuống khay hệ thống với icon `GQ` đổi màu động (Xanh lá / Vàng / Đỏ / Xám), tooltip 2 dòng theo từng nhóm model, submenu **Focus account** đổi nhanh tài khoản theo dõi và đồng bộ 2 chiều với Dashboard.
+          - **Dashboard tối giản & Menu `M Actions`:** Thanh thao tác dưới cùng rút gọn còn 1 dòng sạch sẽ, hiển thị trạng thái **Alerts**, gom thao tác quản lý tài khoản vào hộp thoại chọn nhanh `M`.
           - **Quản lý nhiều tài khoản tách biệt:** Cách ly phiên cục bộ riêng từng profile qua Antigravity CLI (`agy`) chính thức, không gửi telemetry.
-          - **Dashboard & Overview:** Theo dõi hạn mức theo nhóm model, thanh tiến độ và đồng hồ đếm ngược đến giờ reset.
-          - **Tự động làm mới linh hoạt:** Hỗ trợ 3 chế độ **Adaptive**, **Fixed Interval** và **Manual Only**.
-          - **Lịch sử & Analytics cục bộ (`F4`):** Lưu lịch sử SQLite trên máy, biểu đồ xu hướng (1h – 90d), so sánh tối đa 3 tài khoản và xuất CSV.
-          - **CLI hỗ trợ tự động hóa:** `gq quota --json`, `gq refresh`, `gq watch`, `gq history`, `gq analytics`.
+          - **Lịch sử & Analytics cục bộ (`F4`):** Lưu lịch sử SQLite trên máy, biểu đồ xu hướng (1h – 90d), dự báo thời gian còn lại, so sánh tối đa 3 tài khoản và xuất CSV.
+          - **CLI hỗ trợ tự động hóa:** `gq quota --json`, `gq refresh`, `gq watch`, `gq history`, `gq analytics`, `gq alerts`, `gq tray -d --account <profile>`.
 
           ### Cách tải và chạy nhanh
           1. **Chạy ngay không cần giải nén:** Tải file **`gq.exe`** và nhấp đúp để mở dashboard (hoặc chạy trong Windows Terminal).

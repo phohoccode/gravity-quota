@@ -81,6 +81,7 @@ func rootCommand() *cobra.Command {
 	root.AddCommand(probe, cfg.add(), cfg.remove(), cfg.list(), cfg.login(), cfg.migrate(), cfg.quota(false), cfg.quota(true), cfg.watch(), cfg.doctor())
 	root.AddCommand(versionCommand())
 	root.AddCommand(cfg.historyCommand(), cfg.analyticsCommand())
+	root.AddCommand(cfg.alertsCommand(), cfg.trayCommand())
 
 	return root
 }

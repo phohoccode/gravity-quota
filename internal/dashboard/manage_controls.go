@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/huh"
 
 	"gravityquota/internal/agy"
+	"gravityquota/internal/alerts"
 	"gravityquota/internal/profiles"
 )
 
@@ -61,6 +62,17 @@ func (m manager) key(key tea.KeyMsg) (manager, tea.Cmd) {
 		if !m.watchOnly && m.storageErr == nil && m.svc.Root != "" {
 			m.panel, m.draft, m.settingIndex, m.issue = settingsPanel, m.preferences, 0, ""
 			return m, m.loadHistoryStats()
+		}
+		return m, nil
+	case "t":
+		if !m.watchOnly && m.busy == "" && m.storageErr == nil && m.svc.Root != "" {
+			m.busy, m.issue = "Starting system tray", ""
+			return m, m.launchTray()
+		}
+		return m, nil
+	case "m":
+		if !m.watchOnly && m.busy == "" && m.ready() && len(m.rows) > 0 {
+			m.panel, m.actionIndex, m.issue = actionsMenu, 0, ""
 		}
 		return m, nil
 	case "tab", "shift+tab":
@@ -190,6 +202,27 @@ func (m manager) dialogKey(key string) (manager, tea.Cmd) {
 		}
 	}
 	switch m.panel {
+	case actionsMenu:
+		items := m.actionItems()
+		if len(items) == 0 {
+			m.panel = accounts
+			return m, nil
+		}
+		switch key {
+		case "up", "k", "shift+tab":
+			m.actionIndex = (m.actionIndex + len(items) - 1) % len(items)
+			return m, nil
+		case "down", "j", "tab":
+			m.actionIndex = (m.actionIndex + 1) % len(items)
+			return m, nil
+		case "enter", " ":
+			if m.actionIndex >= 0 && m.actionIndex < len(items) {
+				return m.runMenuAction(items[m.actionIndex].key)
+			}
+		case "R", "/", "a", "l", "n", "d":
+			return m.runMenuAction(key)
+		}
+		return m, nil
 	case historyClearPrompt:
 		if key == "y" {
 			if m.analytics.profileID == "" && !m.clearAllHistory {
@@ -225,20 +258,21 @@ func (m manager) dialogKey(key string) (manager, tea.Cmd) {
 			return m, m.change(removePrompt, m.target)
 		}
 	case settingsPanel:
+		const totalSettings = 13
 		switch key {
 		case "up", "shift+tab":
-			m.settingIndex = (m.settingIndex + 8) % 9
+			m.settingIndex = (m.settingIndex + totalSettings - 1) % totalSettings
 		case "down", "tab":
-			m.settingIndex = (m.settingIndex + 1) % 9
+			m.settingIndex = (m.settingIndex + 1) % totalSettings
 		case "left", "right", " ":
+			step := 1
+			if key == "left" {
+				step = -1
+			}
 			switch m.settingIndex {
 			case 0:
 				modes := []string{"adaptive", "fixed", "manual"}
 				i := slices.Index(modes, m.draft.Mode)
-				step := 1
-				if key == "left" {
-					step = -1
-				}
 				m.draft.Mode = modes[(max(i, 0)+step+3)%3]
 			case 2:
 				m.draft.SkipInitial = !m.draft.SkipInitial
@@ -251,26 +285,35 @@ func (m manager) dialogKey(key string) (manager, tea.Cmd) {
 			case 6:
 				options := []int{7, 30, 90, 180, 365, 0}
 				i := max(0, slices.Index(options, m.draft.History.RetentionDays))
-				step := 1
-				if key == "left" {
-					step = -1
-				}
 				m.draft.History.RetentionDays = options[(i+step+len(options))%len(options)]
 			case 7:
 				i := max(0, slices.Index(historyRanges, m.draft.History.DefaultRange))
-				step := 1
-				if key == "left" {
-					step = -1
-				}
 				m.draft.History.DefaultRange = historyRanges[(i+step+len(historyRanges))%len(historyRanges)]
 			case 8:
 				m.draft.History.Forecast = !m.draft.History.Forecast
+			case 9:
+				if m.draft.Alerts.IsMuted(m.now) {
+					m.draft.Alerts.MutedUntil = time.Time{}
+				} else {
+					m.draft.Alerts.Enabled = !m.draft.Alerts.Enabled
+				}
+			case 10:
+				options := alerts.ThresholdOptions
+				i := max(0, slices.Index(options, m.draft.Alerts.LowThreshold))
+				m.draft.Alerts.LowThreshold = options[(i+step+len(options))%len(options)]
+			case 11:
+				m.draft.Alerts.NotifyReset = !m.draft.Alerts.NotifyReset
+			case 12:
+				m.draft.Alerts.NotifyAuth = !m.draft.Alerts.NotifyAuth
 			default:
 				m.cycleInterval(key == "left")
 			}
 		case "enter":
 			m.busy, m.issue = "Saving preferences", ""
 			return m, m.savePreferences()
+		case "t":
+			m.busy, m.issue = "Sending test alert", ""
+			return m, m.sendTestAlert()
 		case "c":
 			if m.analytics.profileID == "" {
 				if row, ok := m.account(); ok {
@@ -463,6 +506,59 @@ func (m manager) mouse(msg tea.MouseMsg) (manager, tea.Cmd) {
 			}
 		} else if m.panel == accounts && layout.quota.contains(mouse.X, mouse.Y) {
 			m.quotaFocus = true
+		}
+	}
+	return m, nil
+}
+
+type menuAction struct {
+	key, shortcut, label string
+}
+
+func (m manager) actionItems() []menuAction {
+	items := []menuAction{
+		{key: "R", shortcut: "Shift+R", label: "Refresh all accounts"},
+		{key: "/", shortcut: "/", label: "Find account"},
+		{key: "a", shortcut: "A", label: "Add account"},
+	}
+	if _, selected := m.account(); selected {
+		items = append(items,
+			menuAction{key: "l", shortcut: "L", label: "Sign in / re-authenticate"},
+			menuAction{key: "n", shortcut: "N", label: "Rename account"},
+			menuAction{key: "d", shortcut: "D", label: "Remove account"},
+		)
+	}
+	return items
+}
+
+func (m manager) runMenuAction(actionKey string) (manager, tea.Cmd) {
+	m.panel = accounts
+	row, selected := m.account()
+	switch actionKey {
+	case "R":
+		if len(m.rows) > 0 {
+			return m.manualRefresh(true)
+		}
+	case "/":
+		if len(m.rows) > 0 {
+			m.searching, m.quotaFocus = true, false
+			m.sizeInputs()
+			return m, m.search.Focus()
+		}
+	case "a":
+		return m.beginForm(addForm, "")
+	case "l":
+		if selected {
+			m.panel, m.target, m.issue = signInPrompt, row.Name, ""
+		}
+	case "n":
+		if selected {
+			return m.beginForm(renameForm, row.Name)
+		}
+	case "d":
+		if selected {
+			m.target = row.Name
+			return m.beginConfirmation(removePrompt, "Remove")
 		}
 	}
 	return m, nil

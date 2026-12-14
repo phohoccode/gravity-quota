@@ -27,6 +27,9 @@ jobs:
           check-latest: true
 
       - name: Run static checks and tests
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: |
           go vet ./...
           go test ./...

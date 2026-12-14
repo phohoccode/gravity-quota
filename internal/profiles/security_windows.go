@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 	"unsafe"
@@ -76,6 +77,30 @@ func userSID() (*windows.SID, error) {
 	return user.User.Sid, nil
 }
 
+func tokenOwnerSID() (*windows.SID, error) {
+	token := windows.GetCurrentProcessToken()
+	var needed uint32
+	err := windows.GetTokenInformation(token, windows.TokenOwner, nil, 0, &needed)
+	if err != nil && !errors.Is(err, windows.ERROR_INSUFFICIENT_BUFFER) {
+		return nil, err
+	}
+	if needed == 0 {
+		return nil, errors.New("missing token owner")
+	}
+	buf := make([]byte, needed)
+	if err := windows.GetTokenInformation(token, windows.TokenOwner, &buf[0], needed, &needed); err != nil {
+		return nil, err
+	}
+	type tokenOwner struct{ Owner *windows.SID }
+	sid := (*tokenOwner)(unsafe.Pointer(&buf[0])).Owner
+	if sid == nil {
+		return nil, errors.New("missing token owner")
+	}
+	copySID, err := sid.Copy()
+	runtime.KeepAlive(buf)
+	return copySID, err
+}
+
 // Create the private DACL together with the directory so there is no interval
 // during which it inherits a wider ACL from its parent.
 func createPrivateDir(path string) error {
@@ -126,12 +151,16 @@ func checkACL(path string, directory, protected bool) error {
 	if err != nil {
 		return err
 	}
+	tokenOwner, err := tokenOwnerSID()
+	if err != nil {
+		return err
+	}
 	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.OWNER_SECURITY_INFORMATION)
 	if err != nil {
 		return err
 	}
 	owner, _, err := sd.Owner()
-	if err != nil || owner == nil || !sid.Equals(owner) {
+	if err != nil || owner == nil || (!sid.Equals(owner) && !tokenOwner.Equals(owner)) {
 		return fmt.Errorf("unexpected owner for %s", path)
 	}
 	control, _, err := sd.Control()

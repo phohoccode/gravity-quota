@@ -1,0 +1,112 @@
+name: Release Windows
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    name: Build & Publish Windows x64
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Run static checks and tests
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Build and validate Windows release artifacts
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^v(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)$') {
+            throw "Invalid release tag format: $tag (expected vMAJOR.MINOR.PATCH)"
+          }
+          $version = $Matches[1]
+          $channel = if ($version.Split('+')[0].Contains('-')) { 'preview' } else { 'release' }
+
+          .\scripts\build-windows.ps1 -Version $version -Channel $channel
+
+          "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CHANNEL=$channel" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "ZIP_NAME=GravityQuota-v$version-windows-amd64.zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Generate release notes
+        run: |
+          $tag = $env:TAG
+          $zipName = $env:ZIP_NAME
+          $sums = (Get-Content -LiteralPath 'dist\SHA256SUMS.txt' -Raw -Encoding UTF8).Trim()
+
+          $template = @'
+          ## GravityQuota __TAG__ (Windows x64)
+
+          Ứng dụng terminal (TUI/CLI) local-first giúp theo dõi quota còn lại, thời điểm reset và lịch sử tiêu thụ của nhiều tài khoản **Google Antigravity** trên Windows.
+
+          ### Tính năng chính
+          - **Quản lý nhiều tài khoản tách biệt:** Cách ly phiên cục bộ riêng từng profile qua Antigravity CLI (`agy`) chính thức, không gửi telemetry.
+          - **Dashboard & Overview:** Theo dõi hạn mức theo nhóm model, thanh tiến độ và đồng hồ đếm ngược đến giờ reset.
+          - **Tự động làm mới linh hoạt:** Hỗ trợ 3 chế độ **Adaptive**, **Fixed Interval** và **Manual Only**.
+          - **Lịch sử & Analytics cục bộ (`F4`):** Lưu lịch sử SQLite trên máy, biểu đồ xu hướng (1h – 90d), so sánh tối đa 3 tài khoản và xuất CSV.
+          - **CLI hỗ trợ tự động hóa:** `gq quota --json`, `gq refresh`, `gq watch`, `gq history`, `gq analytics`.
+
+          ### Cách tải và chạy nhanh
+          1. **Chạy ngay không cần giải nén:** Tải file **`gq.exe`** và nhấp đúp để mở dashboard (hoặc chạy trong Windows Terminal).
+          2. **Gói đầy đủ kèm script cài PATH:** Tải **`__ZIP_NAME__`**, giải nén và chạy `.\install-windows.ps1` trong PowerShell để gọi lệnh `gq` từ mọi thư mục.
+          3. Ở lần chạy đầu, nếu máy chưa có Antigravity CLI, chọn **Set up → Install** ngay trong ứng dụng.
+
+          > **Lưu ý Windows SmartScreen:** File `gq.exe` hiện chưa được ký chứng chỉ Authenticode. Nếu Windows Defender SmartScreen hiện cảnh báo *"Windows protected your PC"*, chọn **More info → Run anyway** (khuyến nghị đối chiếu SHA-256 trước khi chạy).
+
+          ### Kiểm tra toàn vẹn (SHA-256)
+          ```text
+          __SUMS__
+          ```
+
+          Kiểm tra trên PowerShell:
+          ```powershell
+          Get-FileHash .\gq.exe -Algorithm SHA256
+          Get-FileHash .\__ZIP_NAME__ -Algorithm SHA256
+          ```
+          '@
+
+          $notes = $template.Replace('__TAG__', $tag).Replace('__ZIP_NAME__', $zipName).Replace('__SUMS__', $sums)
+          [IO.File]::WriteAllText((Join-Path (Get-Location) 'dist\release-notes.md'), $notes + "`n", [Text.UTF8Encoding]::new($false))
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:TAG
+          $zipPath = Join-Path 'dist' $env:ZIP_NAME
+          $ghArgs = @(
+            'release', 'create', $tag,
+            $zipPath,
+            'dist\gq.exe',
+            'dist\SHA256SUMS.txt',
+            '--title', "GravityQuota $tag",
+            '--notes-file', 'dist\release-notes.md'
+          )
+          if ($env:CHANNEL -eq 'preview') {
+            $ghArgs += '--prerelease'
+          } else {
+            $ghArgs += '--latest'
+          }
+          & gh @ghArgs
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to create GitHub Release for $tag"
+          }

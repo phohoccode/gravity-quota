@@ -16,14 +16,34 @@ GravityQuota (`gq`) là ứng dụng terminal (TUI/CLI) trên Windows giúp theo
 
 ## Yêu cầu & Cài đặt
 
-**Yêu cầu:** Windows x64, phân vùng NTFS cục bộ và [Antigravity CLI](https://antigravity.google) (`agy` — có thể cài trực tiếp ngay trong GravityQuota ở lần chạy đầu). Nếu build từ mã nguồn, cần **Go 1.26+**.
+**Yêu cầu:** Windows x64, phân vùng NTFS cục bộ và [Antigravity CLI](https://antigravity.google) (`agy` — có thể cài trực tiếp ngay trong GravityQuota ở lần chạy đầu).
+
+### Tải bản dựng sẵn (Windows x64)
+
+Tải phiên bản mới nhất tại trang [**GitHub Releases**](https://github.com/phohoccode/gravity-quota/releases/latest):
+
+- **Chạy ngay không cần cài đặt:** Tải `gq.exe` và nhấp đúp để mở dashboard (hoặc chạy từ Windows Terminal).
+- **Cài vào PATH (khuyên dùng cho CLI):** Tải `GravityQuota-v0.4.0-windows-amd64.zip`, giải nén rồi chạy trong PowerShell tại thư mục vừa giải nén:
+
+```powershell
+.\install-windows.ps1            # Cài gq.exe vào %LOCALAPPDATA%\Programs\GravityQuota và thêm vào PATH
+.\install-windows.ps1 -Uninstall # Gỡ cài đặt (giữ nguyên dữ liệu profile)
+```
+
+> **Lưu ý Windows SmartScreen:** File `gq.exe` hiện chưa được ký chứng chỉ số Authenticode. Khi chạy lần đầu, nếu Windows hiển thị cảnh báo *"Windows protected your PC"*, chọn **More info → Run anyway**.
+
+**Kiểm tra toàn vẹn file (SHA-256):** Đối chiếu mã băm với file `SHA256SUMS.txt` đính kèm trên trang Release:
+
+```powershell
+Get-FileHash .\gq.exe -Algorithm SHA256
+```
 
 ### Build từ mã nguồn
 
-Chạy trong PowerShell từ thư mục gốc của dự án:
+Cần **Go 1.26+** trên Windows x64. Chạy trong PowerShell từ thư mục gốc của dự án:
 
 ```powershell
-# Build bản phân phối vào dist\gq.exe
+# Build đầy đủ bản phân phối (gq.exe, ZIP và SHA256SUMS.txt) vào dist\
 .\scripts\build-windows.ps1
 .\dist\gq.exe
 ```
@@ -33,13 +53,6 @@ Hoặc build nhanh trực tiếp bằng Go:
 ```powershell
 go build -o gq.exe ./cmd/gq
 .\gq.exe
-```
-
-*(Tùy chọn)* Cài `gq.exe` vào PATH của người dùng hiện tại để gọi `gq` từ mọi thư mục:
-
-```powershell
-.\scripts\install-windows.ps1            # Cài đặt
-.\scripts\install-windows.ps1 -Uninstall # Gỡ cài đặt (giữ lại dữ liệu profile)
 ```
 
 ## Hướng dẫn sử dụng
@@ -131,4 +144,4 @@ Tài liệu kỹ thuật chi tiết được lưu trong thư mục `docs/` (ví 
 
 - GravityQuota là công cụ độc lập và **không** liên kết, được xác nhận hay tài trợ bởi Google.
 - Phát triển bởi **phohoccode** · Copyright © 2026 phohoccode.
-- **Giấy phép:** Hiện chưa có giấy phép dự án chính thức được phê duyệt — xem [LICENSE](LICENSE) và đề xuất tại [docs/legal/LICENSE_PROPOSAL.md](docs/legal/LICENSE_PROPOSAL.md). Các thư viện bên thứ ba tuân theo giấy phép trong [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- **Giấy phép:** Phát hành theo giấy phép [MIT License](LICENSE). Các thư viện bên thứ ba tuân theo giấy phép trong [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

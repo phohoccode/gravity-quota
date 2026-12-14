@@ -15,7 +15,7 @@ const (
 	CopyrightStartYear = 2026
 	Description        = "Independent Antigravity quota monitoring tool."
 	FileDescription    = ProductName + " - Antigravity Quota Monitor"
-	License            = "Pending owner approval"
+	License            = "MIT"
 	RepositoryURL      = "https://github.com/phohoccode/gravity-quota"
 	Independence       = ProductName + " is an independent application. Not affiliated with or endorsed by Google."
 )

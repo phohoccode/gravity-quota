@@ -52,21 +52,28 @@ try {
     & $goPath run ./cmd/notices -go $goPath -out (Join-Path $stage 'THIRD_PARTY_NOTICES.md')
     if ($LASTEXITCODE -ne 0) { throw 'Third-party notice generation failed.' }
     Copy-Item -LiteralPath (Join-Path $project 'LICENSE') -Destination $stage
-    Copy-Item -LiteralPath (Join-Path $project 'docs\legal\LICENSE_PROPOSAL.md') -Destination $stage
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install-windows.ps1') -Destination $stage
     & (Join-Path $PSScriptRoot 'validate-windows-artifact.ps1') -Binary $binary -Metadata (Join-Path $stage 'buildinfo.json') -Go $goPath -ResourceTool $tool -ExpectIcon ([bool]$Icon)
     $hash = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText((Join-Path $stage ($metadata.executable_name+'.sha256')), $hash+'  '+$metadata.executable_name+"`n", [Text.UTF8Encoding]::new($false))
-    $package = Join-Path $stage ($metadata.product_name+'-windows-amd64.zip')
-    $files = @($metadata.executable_name,($metadata.executable_name+'.sha256'),'buildinfo.json','COPYRIGHT','LICENSE','LICENSE_PROPOSAL.md','THIRD_PARTY_NOTICES.md')
+    $packageName = $metadata.product_name+'-v'+$metadata.version+'-windows-amd64.zip'
+    $package = Join-Path $stage $packageName
+    $files = @($metadata.executable_name,'install-windows.ps1',($metadata.executable_name+'.sha256'),'buildinfo.json','COPYRIGHT','LICENSE','THIRD_PARTY_NOTICES.md')
     Compress-Archive -LiteralPath ($files | ForEach-Object { Join-Path $stage $_ }) -DestinationPath $package
+    $packageHash = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
+    $sums = $hash+'  '+$metadata.executable_name+"`n"+$packageHash+'  '+$packageName+"`n"
+    [IO.File]::WriteAllText((Join-Path $stage 'SHA256SUMS.txt'), $sums, [Text.UTF8Encoding]::new($false))
     if ($ValidateOnly) { Write-Output ('Validated candidate (not published): '+$binary); return }
     $final = Join-Path $dist $metadata.executable_name
     foreach ($name in $files | Where-Object { $_ -ne $metadata.executable_name }) { Copy-Item -LiteralPath (Join-Path $stage $name) -Destination (Join-Path $dist $name) -Force }
-    Copy-Item -LiteralPath $package -Destination (Join-Path $dist ([IO.Path]::GetFileName($package))) -Force
+    Copy-Item -LiteralPath $package -Destination (Join-Path $dist $packageName) -Force
+    Copy-Item -LiteralPath (Join-Path $stage 'SHA256SUMS.txt') -Destination (Join-Path $dist 'SHA256SUMS.txt') -Force
     if (Test-Path -LiteralPath $final) { [IO.File]::Replace($binary,$final,(Join-Path $stage 'previous-gq.exe')) }
     else { [IO.File]::Move($binary,$final) }
     Write-Output $final
-    Write-Output ('SHA-256: '+$hash)
+    Write-Output ('Package: '+(Join-Path $dist $packageName))
+    Write-Output ('SHA-256 (exe): '+$hash)
+    Write-Output ('SHA-256 (zip): '+$packageHash)
     Write-Output ('Custom icon: '+$(if ($Icon) {'embedded'} else {'PENDING owner-approved asset'}))
 } finally {
     if ($ownResource) { Remove-Item -LiteralPath $resource }

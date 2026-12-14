@@ -7,7 +7,7 @@ import (
 
 func TestIdentityAndFallback(t *testing.T) {
 	info := Current()
-	if info.ProductName != "GravityQuota" || info.Developer != "phohoccode" || info.Publisher != info.Developer || info.Copyright != "Copyright © 2026 phohoccode." || info.SchemaVersion != 1 {
+	if info.ProductName != "GravityQuota" || info.Developer != "phohoccode" || info.Publisher != info.Developer || info.Copyright != "Copyright © 2026 phohoccode." || info.License != "MIT" || info.SchemaVersion != 1 {
 		t.Fatalf("identity drift: %+v", info)
 	}
 	if strings.Contains(CopyrightNotice(true), "©") || CopyrightNotice(true) != "(c) 2026 phohoccode" {

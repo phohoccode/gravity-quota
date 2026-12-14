@@ -1,5 +1,5 @@
 param(
-    [string]$Binary = (Join-Path $PSScriptRoot '..\dist\gq.exe'),
+    [string]$Binary = '',
     [switch]$Uninstall
 )
 
@@ -77,6 +77,14 @@ try {
         return
     }
 
+    if (-not $Binary) {
+        $sibling = Join-Path $PSScriptRoot 'gq.exe'
+        if (Test-Path -LiteralPath $sibling -PathType Leaf) {
+            $Binary = $sibling
+        } else {
+            $Binary = Join-Path $PSScriptRoot '..\dist\gq.exe'
+        }
+    }
     $source = (Resolve-Path -LiteralPath $Binary).ProviderPath
     if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw 'Supply a built gq.exe with -Binary.' }
     [void][IO.Directory]::CreateDirectory($installDir)

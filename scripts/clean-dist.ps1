@@ -13,8 +13,11 @@ if (Test-Path -LiteralPath (Join-Path $expectedDist '.build-windows.lock')) {
     throw 'A Windows build lock exists. Finish or inspect that build before cleanup.'
 }
 
-$keep = @('gq.exe', 'gq.exe.sha256', 'GravityQuota-windows-amd64.zip', 'buildinfo.json',
-    'COPYRIGHT', 'LICENSE', 'LICENSE_PROPOSAL.md', 'THIRD_PARTY_NOTICES.md')
+$buildInfoPath = Join-Path $expectedDist 'buildinfo.json'
+$buildInfo = Get-Content -LiteralPath $buildInfoPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$packageName = $buildInfo.product_name + '-v' + $buildInfo.version + '-windows-amd64.zip'
+$keep = @('gq.exe', 'gq.exe.sha256', 'SHA256SUMS.txt', $packageName, 'install-windows.ps1',
+    'buildinfo.json', 'COPYRIGHT', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
 foreach ($name in $keep) {
     $file = Get-Item -LiteralPath (Join-Path $expectedDist $name) -Force
     if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -30,7 +33,8 @@ if ($checksum -notmatch '^[0-9a-fA-F]{64}$' -or $checksum -ne $actual) {
 $generatedDirectories = @('branding-previews', 'extracted-resources', 'identity-preview',
     'sqlite-evaluation', 'validation')
 $obsoleteFiles = @('branding-startup.json', 'gq-before-analytics.exe', 'gq-darwin-validation',
-    'gq-linux-validation', 'gq-readable.exe', 'gq-readable.exe.sha256')
+    'gq-linux-validation', 'gq-readable.exe', 'gq-readable.exe.sha256',
+    'GravityQuota-windows-amd64.zip', 'LICENSE_PROPOSAL.md')
 $candidates = @(Get-ChildItem -LiteralPath $expectedDist -Force | Where-Object { $_.Name -notin $keep })
 $distPrefix = $expectedDist + [IO.Path]::DirectorySeparatorChar
 

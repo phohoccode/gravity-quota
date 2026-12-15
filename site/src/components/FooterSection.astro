@@ -1,0 +1,79 @@
+---
+import type { SiteContent } from "../i18n/types";
+import Icon from "./Icon.astro";
+import LogoMark from "./LogoMark.astro";
+
+interface Props {
+  finalCta: SiteContent["finalCta"];
+  footer: SiteContent["footer"];
+}
+
+const { finalCta, footer } = Astro.props;
+---
+
+<section class="border-b border-[var(--divider)] py-16 sm:py-22">
+  <div class="mx-auto max-w-6xl px-4 text-center sm:px-6 lg:px-8">
+    <h2 class="mx-auto max-w-2xl text-3xl font-semibold tracking-tight text-[var(--text)] sm:text-5xl sm:leading-[1.08]">
+      {finalCta.title}
+    </h2>
+    <p class="mx-auto mt-4 max-w-xl text-base leading-relaxed text-[var(--text-secondary)] sm:text-lg">
+      {finalCta.description}
+    </p>
+    <div class="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+      <a
+        href="#download"
+        class="btn-press inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-7 text-sm font-semibold text-white hover:bg-[var(--accent-hover)] sm:w-auto"
+      >
+        <Icon name="download" class="h-4 w-4" />
+        <span>{finalCta.primaryCta}</span>
+      </a>
+      <a
+        href="https://github.com/phohoccode/gravity-quota"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="btn-press inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-7 text-sm font-semibold text-[var(--text)] hover:border-[var(--accent-border)] sm:w-auto"
+      >
+        <Icon name="github" class="h-4 w-4" />
+        <span>{finalCta.secondaryCta}</span>
+      </a>
+    </div>
+  </div>
+</section>
+
+<footer class="bg-[var(--bg)] py-12">
+  <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+    <!-- Tier 1 -->
+    <div class="flex flex-col justify-between gap-6 border-b border-[var(--divider)] pb-8 md:flex-row md:items-center">
+      <div>
+        <div class="flex items-center gap-2.5 text-sm font-semibold text-[var(--text)]">
+          <LogoMark class="h-7 w-7 shrink-0" idPrefix="footer-logo" />
+          <span>GravityQuota</span>
+        </div>
+        <p class="mt-2 text-xs text-[var(--text-muted)]">{footer.tagline}</p>
+      </div>
+
+      <ul class="flex flex-wrap gap-x-6 gap-y-2">
+        {
+          footer.links.map((link) => (
+            <li>
+              <a
+                href={link.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text)]"
+              >
+                {link.label}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+
+    <!-- Tier 2 -->
+    <div class="flex flex-col justify-between gap-2 pt-6 text-xs text-[var(--text-muted)] sm:flex-row sm:items-center">
+      <p>{footer.copyright}</p>
+      <p>{footer.disclaimer}</p>
+    </div>
+  </div>
+</footer>

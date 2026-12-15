@@ -1,0 +1,51 @@
+---
+import type { SiteContent } from "../i18n/types";
+import { getLatestRelease } from "../lib/release";
+import Layout from "../layouts/Layout.astro";
+import Navbar from "./Navbar.astro";
+import HeroShowcase from "./HeroShowcase.astro";
+import CapabilitiesGrid from "./CapabilitiesGrid.astro";
+import ProductGallery from "./ProductGallery.astro";
+import UseCasesList from "./UseCasesList.astro";
+import TrustPerformance from "./TrustPerformance.astro";
+import GettingStarted from "./GettingStarted.astro";
+import FaqSection from "./FaqSection.astro";
+import DownloadSection from "./DownloadSection.astro";
+import FooterSection from "./FooterSection.astro";
+
+interface Props {
+  content: SiteContent;
+}
+
+const { content } = Astro.props;
+const release = await getLatestRelease();
+---
+
+<Layout
+  lang={content.lang}
+  title={content.meta.title}
+  description={content.meta.description}
+  skipToContent={content.meta.skipToContent}
+>
+  <Navbar nav={content.nav} />
+  <main id="main-content">
+    <HeroShowcase
+      hero={content.hero}
+      release={release}
+    />
+    <CapabilitiesGrid capabilities={content.capabilities} />
+    <ProductGallery gallery={content.gallery} />
+    <UseCasesList useCases={content.useCases} />
+    <TrustPerformance trust={content.trust} />
+    <GettingStarted gettingStarted={content.gettingStarted} />
+    <FaqSection faq={content.faq} />
+    <DownloadSection
+      download={content.download}
+      release={release}
+      lang={content.lang}
+      copyLabel={content.gallery.copyLabel}
+      copiedLabel={content.gallery.copiedLabel}
+    />
+  </main>
+  <FooterSection finalCta={content.finalCta} footer={content.footer} />
+</Layout>

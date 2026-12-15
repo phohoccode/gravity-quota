@@ -1,0 +1,244 @@
+---
+import type { SiteContent } from "../i18n/types";
+import Icon from "./Icon.astro";
+
+interface Props {
+  gallery: SiteContent["gallery"];
+}
+
+const { gallery } = Astro.props;
+---
+
+<section id="gallery" class="border-b border-[var(--divider)] py-16 sm:py-22">
+  <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+    <div class="max-w-3xl">
+      <p class="mb-3 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--accent-text)]">
+        {gallery.eyebrow}
+      </p>
+      <h2 class="text-3xl font-semibold tracking-tight text-[var(--text)] sm:text-5xl sm:leading-[1.08]">
+        {gallery.title}
+      </h2>
+      <p class="mt-4 text-base leading-relaxed text-[var(--text-secondary)] sm:text-lg">
+        {gallery.description}
+      </p>
+    </div>
+
+    <div class="mt-10">
+      <div
+        role="tablist"
+        aria-label={gallery.title}
+        class="no-scrollbar flex w-full max-w-full flex-nowrap gap-1 overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] p-1 lg:inline-flex lg:w-auto"
+      >
+        {
+          gallery.screens.map((screen, index) => (
+            <button
+              type="button"
+              role="tab"
+              id={`tab-${screen.id}`}
+              aria-selected={index === 0 ? "true" : "false"}
+              aria-controls={`panel-${screen.id}`}
+              data-tab-btn="gallery"
+              data-tab-target={screen.id}
+              class:list={[
+                "shrink-0 whitespace-nowrap min-h-[44px] rounded-lg px-3.5 py-2 text-xs font-medium transition-colors duration-150 sm:min-h-[36px] sm:py-1.5 sm:text-sm",
+                index === 0
+                  ? "bg-[var(--accent-soft)] text-[var(--accent-text)] ring-1 ring-[var(--accent-border)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text)]",
+              ]}
+            >
+              {screen.tabLabel}
+            </button>
+          ))
+        }
+        <button
+          type="button"
+          role="tab"
+          id="tab-gal-cli"
+          aria-selected="false"
+          aria-controls="panel-gal-cli"
+          data-tab-btn="gallery"
+          data-tab-target="gal-cli"
+          class="inline-flex shrink-0 whitespace-nowrap min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:text-[var(--text)] sm:min-h-[36px] sm:py-1.5 sm:text-sm"
+        >
+          <Icon name="terminal" class="h-3.5 w-3.5" />
+          <span>{gallery.cliTabLabel}</span>
+        </button>
+      </div>
+
+      <div
+        class="mt-5 overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)]"
+        style="box-shadow: var(--shadow-window);"
+      >
+        {
+          gallery.screens.map((screen, index) => (
+            <div
+              id={`panel-${screen.id}`}
+              role="tabpanel"
+              aria-labelledby={`tab-${screen.id}`}
+              data-tab-panel="gallery"
+              data-panel-id={screen.id}
+              class={index === 0 ? "block" : "hidden"}
+            >
+              <button
+                type="button"
+                data-lightbox-trigger
+                data-src={screen.image}
+                data-alt={screen.alt}
+                data-title={screen.title}
+                data-caption={screen.caption}
+                aria-label={`${gallery.zoomLabel}: ${screen.title}`}
+                class="group relative block w-full cursor-zoom-in bg-[#0b0b0e] text-left"
+              >
+                <img
+                  src={screen.image}
+                  alt={screen.alt}
+                  width={screen.width}
+                  height={screen.height}
+                  loading="lazy"
+                  decoding="async"
+                  class="block max-h-[540px] w-full object-contain"
+                />
+                <span class="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0b0b0e]/85 px-2.5 py-1.5 text-xs font-medium text-[#f4f4f6] opacity-90 backdrop-blur-sm transition-opacity group-hover:opacity-100">
+                  <Icon name="zoom" class="h-3.5 w-3.5 text-[#a78bfa]" />
+                  <span>{gallery.zoomLabel}</span>
+                </span>
+              </button>
+              <div class="flex flex-col justify-between gap-2 border-t border-[var(--divider)] px-5 py-4 sm:flex-row sm:items-center sm:px-6">
+                <div>
+                  <h3 class="text-base font-semibold text-[var(--text)]">{screen.title}</h3>
+                  <p class="mt-0.5 text-sm text-[var(--text-secondary)]">{screen.caption}</p>
+                </div>
+                <button
+                  type="button"
+                  data-lightbox-trigger
+                  data-src={screen.image}
+                  data-alt={screen.alt}
+                  data-title={screen.title}
+                  data-caption={screen.caption}
+                  class="btn-press inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text)] hover:border-[var(--border-strong)] sm:h-9"
+                >
+                  <Icon name="zoom" class="h-3.5 w-3.5 text-[var(--accent-text)]" />
+                  <span>{gallery.zoomLabel}</span>
+                </button>
+              </div>
+            </div>
+          ))
+        }
+
+        <!-- CLI Mode Panel -->
+        <div
+          id="panel-gal-cli"
+          role="tabpanel"
+          aria-labelledby="tab-gal-cli"
+          data-tab-panel="gallery"
+          data-panel-id="gal-cli"
+          class="hidden p-5 sm:p-8"
+        >
+          <div class="mb-6 flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
+            <div class="max-w-2xl">
+              <p class="mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--accent-text)]">
+                {gallery.cliEyebrow}
+              </p>
+              <h3 class="text-lg font-semibold text-[var(--text)] sm:text-xl">
+                {gallery.cliTitle}
+              </h3>
+              <p class="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+                {gallery.cliDescription}
+              </p>
+            </div>
+            <a
+              href={gallery.cliDocsLinkHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[var(--accent-text)] hover:underline"
+            >
+              <span>{gallery.cliDocsLinkLabel}</span>
+              <Icon name="external" class="h-3.5 w-3.5" />
+            </a>
+          </div>
+
+          <div class="divide-y divide-[var(--divider)] border-y border-[var(--divider)]">
+            {
+              gallery.cliSnippets.map((item) => (
+                <div class="flex flex-col justify-between gap-3 py-4 sm:flex-row sm:items-center">
+                  <div class="min-w-0">
+                    <p class="text-sm font-medium text-[var(--text)]">{item.label}</p>
+                    <p class="mt-0.5 text-xs text-[var(--text-muted)]">{item.summary}</p>
+                  </div>
+                  <div class="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 sm:shrink-0">
+                    <code class="overflow-x-auto text-xs text-[var(--accent-text)]">
+                      {item.command}
+                    </code>
+                    <button
+                      type="button"
+                      data-copy-text={item.command}
+                      data-label-default={gallery.copyLabel}
+                      data-label-copied={gallery.copiedLabel}
+                      class="inline-flex h-8 shrink-0 items-center gap-1 rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-2 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text)]"
+                    >
+                      <Icon name="copy" class="h-3 w-3" />
+                      <span data-copy-label>{gallery.copyLabel}</span>
+                    </button>
+                  </div>
+                </div>
+              ))
+            }
+          </div>
+
+          <p class="mt-4 font-mono text-xs leading-relaxed text-[var(--text-muted)]">
+            {gallery.cliTuiSummary}
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script is:inline>
+  (function () {
+    var buttons = document.querySelectorAll('[data-tab-btn="gallery"]');
+    var panels = document.querySelectorAll('[data-tab-panel="gallery"]');
+    function selectGalleryTab(target, centerTab) {
+      var activeBtn = null;
+      var prefersReduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      buttons.forEach(function (b) {
+        var active = b.getAttribute("data-tab-target") === target;
+        if (active) activeBtn = b;
+        b.setAttribute("aria-selected", active ? "true" : "false");
+        b.classList.toggle("bg-[var(--accent-soft)]", active);
+        b.classList.toggle("text-[var(--accent-text)]", active);
+        b.classList.toggle("ring-1", active);
+        b.classList.toggle("ring-[var(--accent-border)]", active);
+        b.classList.toggle("text-[var(--text-secondary)]", !active);
+      });
+      panels.forEach(function (p) {
+        var active = p.getAttribute("data-panel-id") === target;
+        p.classList.toggle("hidden", !active);
+        p.classList.toggle("block", active);
+      });
+      if (centerTab && activeBtn && activeBtn.scrollIntoView) {
+        activeBtn.scrollIntoView({
+          behavior: prefersReduced ? "auto" : "smooth",
+          block: "nearest",
+          inline: "center",
+        });
+      }
+    }
+    buttons.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        selectGalleryTab(btn.getAttribute("data-tab-target"), true);
+      });
+    });
+    document.querySelectorAll('a[href="#gallery-cli"], [data-open-cli-tab]').forEach(function (link) {
+      link.addEventListener("click", function (e) {
+        e.preventDefault();
+        selectGalleryTab("gal-cli", true);
+        var section = document.getElementById("gallery");
+        if (section) section.scrollIntoView({ behavior: "smooth" });
+      });
+    });
+    if (window.location.hash === "#gallery-cli") {
+      selectGalleryTab("gal-cli", true);
+    }
+  })();
+</script>

@@ -1,2 +1,8 @@
 /dist/
 /cmd/gq/zz_brand_windows_amd64.syso
+/site/node_modules/
+/site/dist/
+/site/.astro/
+.env*
+!.env.example
+

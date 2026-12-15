@@ -1,0 +1,42 @@
+---
+interface Props {
+  class?: string;
+  idPrefix?: string;
+}
+
+const { class: className = "h-7 w-7", idPrefix = "gq" } = Astro.props;
+const arcId = `${idPrefix}-arc`;
+const borderId = `${idPrefix}-border`;
+---
+
+<svg
+  class={className}
+  viewBox="0 0 64 64"
+  fill="none"
+  xmlns="http://www.w3.org/2000/svg"
+  aria-hidden="true"
+>
+  <defs>
+    <linearGradient id={arcId} x1="14" y1="12" x2="52" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#c4b5fd" />
+      <stop offset="50%" stop-color="#a78bfa" />
+      <stop offset="100%" stop-color="#7c3aed" />
+    </linearGradient>
+    <linearGradient id={borderId} x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a78bfa" stop-opacity="0.48" />
+      <stop offset="100%" stop-color="#7c3aed" stop-opacity="0.2" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="#0b0b0e" />
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" stroke={`url(#${borderId})`} stroke-width="1.5" />
+  <circle cx="32" cy="32" r="17" stroke="#27272e" stroke-width="4.5" />
+  <path
+    d="M32 15 A17 17 0 1 1 15 32"
+    stroke={`url(#${arcId})`}
+    stroke-width="4.5"
+    stroke-linecap="round"
+  />
+  <circle cx="15" cy="32" r="3.4" fill="#f4f4f6" />
+  <circle cx="32" cy="32" r="5.5" fill="#a78bfa" />
+  <circle cx="32" cy="32" r="2.2" fill="#f4f4f6" />
+</svg>

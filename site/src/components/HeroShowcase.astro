@@ -1,0 +1,68 @@
+---
+import type { SiteContent } from "../i18n/types";
+import type { ReleaseInfo } from "../lib/release";
+import Icon from "./Icon.astro";
+
+interface Props {
+  hero: SiteContent["hero"];
+  release: ReleaseInfo;
+}
+
+const { hero, release } = Astro.props;
+---
+
+<section class="hero-ambient relative border-b border-[var(--divider)] py-20 sm:py-28">
+  <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+    <div class="mx-auto max-w-4xl text-center">
+      <p class="hero-stagger mb-4 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[var(--accent-text)]">
+        {release.tag} · {hero.eyebrow}
+      </p>
+
+      <h1 class="hero-stagger hero-stagger-delay-1 text-4xl font-semibold tracking-[-0.04em] text-[var(--text)] sm:text-6xl lg:text-[72px] lg:leading-[1.03]">
+        <span class="block">{hero.titleLine1}</span>
+        <span class="block text-[var(--text-secondary)]">{hero.titleLine2}</span>
+      </h1>
+
+      <p class="hero-stagger hero-stagger-delay-2 mx-auto mt-6 max-w-2xl text-base leading-relaxed text-[var(--text-secondary)] sm:text-lg">
+        {hero.description}
+      </p>
+
+      <div class="hero-stagger hero-stagger-delay-3 mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+        <a
+          href="#download"
+          class="btn-press inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-7 text-sm font-semibold text-white hover:bg-[var(--accent-hover)] sm:w-auto"
+        >
+          <Icon name="download" class="h-4 w-4" />
+          <span>{hero.primaryCta}</span>
+        </a>
+        <a
+          href="#gallery"
+          class="btn-press inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-7 text-sm font-semibold text-[var(--text)] hover:border-[var(--accent-border)] sm:w-auto"
+        >
+          <span>{hero.secondaryCta}</span>
+        </a>
+      </div>
+
+      <p class="hero-stagger hero-stagger-delay-3 mt-5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-[var(--text-muted)]">
+        <span>{hero.devPromptLabel}</span>
+        <a
+          href="#gallery-cli"
+          data-open-cli-tab
+          class="font-medium text-[var(--accent-text)] hover:underline"
+        >
+          {hero.devCliLinkLabel}
+        </a>
+        <span aria-hidden="true">·</span>
+        <a
+          href={hero.devDocsLinkHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="inline-flex items-center gap-1 font-medium text-[var(--text-secondary)] hover:text-[var(--text)] hover:underline"
+        >
+          <span>{hero.devDocsLinkLabel}</span>
+          <Icon name="external" class="h-3 w-3" />
+        </a>
+      </p>
+    </div>
+  </div>
+</section>

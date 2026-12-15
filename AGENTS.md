@@ -21,3 +21,12 @@ Run `go test ./...` for package checks. Place focused Go tests beside their impl
 ## Changes and Review
 
 Use concise, imperative commit subjects. Explain behavior changes and include verification commands in pull requests. Link the relevant issue when one exists and update the research notes whenever a change relies on new live evidence.
+
+## Website Content & Governance (`site/`)
+
+Keep `site/` aligned with the **Simple for Customers. Powerful for Developers.** standard in [docs/CONTENT_GOVERNANCE.md](docs/CONTENT_GOVERNANCE.md):
+- **Customer layer first:** Use plain, benefit-first language in Hero, Capabilities, Use Cases, and Privacy summaries. Avoid raw implementation jargon (`OAuth`, `JSON`, `Cache`, `Token`, `API`) in surface customer copy.
+- **Developer depth intact:** Keep verified CLI commands, JSON output details, and links to technical/security docs (`docs/analytics/PRIVACY.md`, `docs/audit/SECURITY_AUDIT.md`, `docs/audit/THREAT_MODEL.md`, `docs/analytics/ARCHITECTURE.md`) accessible in developer tabs, `<details>`, and documentation links.
+- **Strict truthfulness:** Never advertise unsupported features, unverified security absolutes, raw token counting, real-time streaming, auto-switching, or quota-limit evasion. Verify every CLI example and state (`Live`, `Cached`, `Stale`, `Unavailable`) against `cmd/gq/` and `internal/`.
+- **Release synchronization:** Keep `site/src/data/release-fallback.json` and `site/src/i18n/` (`en.ts`, `vi.ts`) synchronized whenever features or release versions change, and verify with `npm run build` inside `site/`.
+

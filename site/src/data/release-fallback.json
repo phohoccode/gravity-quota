@@ -1,0 +1,24 @@
+{
+  "version": "0.5.0",
+  "tag": "v0.5.0",
+  "publishedAt": "2026-12-14",
+  "releaseUrl": "https://github.com/phohoccode/gravity-quota/releases/latest",
+  "zipName": "GravityQuota-v0.5.0-windows-amd64.zip",
+  "zipUrl": "https://github.com/phohoccode/gravity-quota/releases/latest/download/GravityQuota-v0.5.0-windows-amd64.zip",
+  "zipSizeLabel": null,
+  "exeName": "gq.exe",
+  "exeUrl": "https://github.com/phohoccode/gravity-quota/releases/latest/download/gq.exe",
+  "exeSizeLabel": null,
+  "checksumsUrl": "https://github.com/phohoccode/gravity-quota/releases/latest/download/SHA256SUMS.txt",
+  "checksumsText": null,
+  "highlightsEn": [
+    "Smart Windows Toast alerts with backup account suggestions and anti-spam cooldown",
+    "Windows System Tray (gq tray -d) with dynamic color GQ icon and Focus account menu",
+    "Minimal 1-line dashboard action bar with M Actions dialog and local F4 Analytics"
+  ],
+  "highlightsVi": [
+    "Cảnh báo Windows Toast thông minh kèm gợi ý tài khoản dự phòng và chống spam",
+    "Khay hệ thống Windows (gq tray -d) với icon GQ đổi màu động và menu Focus account",
+    "Thanh thao tác Dashboard 1 dòng gọn gàng kèm hộp thoại M Actions và Analytics F4 cục bộ"
+  ]
+}

@@ -1,0 +1,196 @@
+---
+import "../styles/global.css";
+import type { Locale } from "../i18n/types";
+import Icon from "../components/Icon.astro";
+
+interface Props {
+  lang: Locale;
+  title: string;
+  description: string;
+  skipToContent: string;
+}
+
+const { lang, title, description, skipToContent } = Astro.props;
+const currentPath = lang === "vi" ? "/vi/" : "/";
+const siteOrigin = Astro.site ? Astro.site.toString().replace(/\/$/, "") : "https://gravity-quota.pages.dev";
+const canonicalUrl = `${siteOrigin}${currentPath}`;
+const ogImage = `${siteOrigin}/images/dashboard-windows-terminal.png`;
+---
+
+<!doctype html>
+<html lang={lang} data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#0b0b0e" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="GravityQuota" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <link rel="canonical" href={canonicalUrl} />
+    <link rel="alternate" hreflang="en" href={`${siteOrigin}/`} />
+    <link rel="alternate" hreflang="vi" href={`${siteOrigin}/vi/`} />
+    <link rel="alternate" hreflang="x-default" href={`${siteOrigin}/`} />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:image" content={ogImage} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImage} />
+
+    <script is:inline>
+      (function () {
+        try {
+          var saved = localStorage.getItem("gq-theme");
+          var theme = saved === "light" || saved === "dark" ? saved : "dark";
+          document.documentElement.setAttribute("data-theme", theme);
+          var metaTheme = document.querySelector('meta[name="theme-color"]');
+          if (metaTheme) {
+            metaTheme.setAttribute("content", theme === "light" ? "#fafafa" : "#0b0b0e");
+          }
+        } catch (e) {
+          document.documentElement.setAttribute("data-theme", "dark");
+        }
+      })();
+    </script>
+  </head>
+  <body class="antialiased selection:bg-[var(--accent-soft)] selection:text-[var(--text)]">
+    <a
+      href="#main-content"
+      class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-[var(--accent)] focus:px-4 focus:py-2.5 focus:text-sm focus:font-medium focus:text-white"
+    >
+      {skipToContent}
+    </a>
+
+    <slot />
+
+    <!-- Shared Lightbox Dialog -->
+    <dialog
+      id="image-lightbox"
+      class="m-auto max-h-[92dvh] w-[calc(100vw-2rem)] max-w-6xl rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-3 text-[var(--text)] shadow-2xl sm:p-4"
+      aria-labelledby="lightbox-title"
+    >
+      <div class="mb-3 flex items-center justify-between gap-4 border-b border-[var(--divider)] pb-3">
+        <div>
+          <p id="lightbox-title" class="text-sm font-semibold text-[var(--text)]"></p>
+          <p id="lightbox-caption" class="text-xs text-[var(--text-secondary)]"></p>
+        </div>
+        <button
+          id="lightbox-close"
+          type="button"
+          class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text)] sm:h-9 sm:w-9"
+          aria-label={lang === "vi" ? "Đóng ảnh phóng lớn" : "Close enlarged image"}
+        >
+          <Icon name="close" class="h-4 w-4" />
+        </button>
+      </div>
+      <div class="overflow-auto rounded-xl border border-[var(--border)] bg-[#0b0b0e]">
+        <img
+          id="lightbox-img"
+          src=""
+          alt=""
+          class="mx-auto block h-auto max-h-[75dvh] w-full object-contain"
+        />
+      </div>
+    </dialog>
+
+    <script is:inline>
+      (function () {
+        // Theme switcher
+        var themeButtons = document.querySelectorAll("[data-theme-toggle]");
+        function syncThemeIcons(theme) {
+          var metaTheme = document.querySelector('meta[name="theme-color"]');
+          if (metaTheme) {
+            metaTheme.setAttribute("content", theme === "light" ? "#fafafa" : "#0b0b0e");
+          }
+          themeButtons.forEach(function (btn) {
+            btn.setAttribute("aria-pressed", theme === "light" ? "true" : "false");
+            var sun = btn.querySelector("[data-icon-sun]");
+            var moon = btn.querySelector("[data-icon-moon]");
+            if (sun && moon) {
+              sun.classList.toggle("hidden", theme === "dark");
+              moon.classList.toggle("hidden", theme === "light");
+            }
+          });
+        }
+        var currentTheme = document.documentElement.getAttribute("data-theme") || "dark";
+        syncThemeIcons(currentTheme);
+
+        themeButtons.forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var current = document.documentElement.getAttribute("data-theme") || "dark";
+            var next = current === "dark" ? "light" : "dark";
+            document.documentElement.setAttribute("data-theme", next);
+            try {
+              localStorage.setItem("gq-theme", next);
+            } catch (e) {}
+            syncThemeIcons(next);
+          });
+        });
+
+        // Lightbox controller
+        var lightbox = document.getElementById("image-lightbox");
+        var lbImg = document.getElementById("lightbox-img");
+        var lbTitle = document.getElementById("lightbox-title");
+        var lbCaption = document.getElementById("lightbox-caption");
+        var lbClose = document.getElementById("lightbox-close");
+
+        document.querySelectorAll("[data-lightbox-trigger]").forEach(function (trigger) {
+          trigger.addEventListener("click", function () {
+            if (!lightbox || !lbImg) return;
+            lbImg.src = trigger.getAttribute("data-src") || "";
+            lbImg.alt = trigger.getAttribute("data-alt") || "";
+            if (lbTitle) lbTitle.textContent = trigger.getAttribute("data-title") || "";
+            if (lbCaption) lbCaption.textContent = trigger.getAttribute("data-caption") || "";
+            lightbox.showModal();
+          });
+        });
+
+        if (lbClose && lightbox) {
+          lbClose.addEventListener("click", function () {
+            lightbox.close();
+          });
+          lightbox.addEventListener("click", function (event) {
+            if (event.target === lightbox) {
+              lightbox.close();
+            }
+          });
+        }
+
+        // Copy to clipboard buttons
+        document.querySelectorAll("[data-copy-text]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var text = btn.getAttribute("data-copy-text") || "";
+            var labelEl = btn.querySelector("[data-copy-label]");
+            var defaultLabel = btn.getAttribute("data-label-default") || "Copy";
+            var copiedLabel = btn.getAttribute("data-label-copied") || "Copied";
+            if (!navigator.clipboard) return;
+            navigator.clipboard.writeText(text).then(function () {
+              if (labelEl) labelEl.textContent = copiedLabel;
+              setTimeout(function () {
+                if (labelEl) labelEl.textContent = defaultLabel;
+              }, 1600);
+            });
+          });
+        });
+
+        // Register PWA Service Worker
+        if ("serviceWorker" in navigator) {
+          window.addEventListener("load", function () {
+            navigator.serviceWorker.register("/sw.js").catch(function () {});
+          });
+        }
+      })();
+    </script>
+  </body>
+</html>

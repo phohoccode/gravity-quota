@@ -1,0 +1,229 @@
+@import "tailwindcss";
+@import "@fontsource-variable/space-grotesk";
+@import "@fontsource-variable/fira-code";
+
+@theme {
+  --font-sans: "Space Grotesk Variable", "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Fira Code Variable", "Fira Code", "Cascadia Code", Consolas, ui-monospace, monospace;
+}
+
+/* ======================== DARK THEME (Graphite & Violet) ======================== */
+:root {
+  --font-sans: "Space Grotesk Variable", "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Fira Code Variable", "Fira Code", "Cascadia Code", Consolas, ui-monospace, monospace;
+
+  /* Graphite Surfaces */
+  --bg: #0b0b0e;
+  --bg-elevated: #121216;
+  --bg-surface: #18181d;
+  --bg-subtle: rgba(255, 255, 255, 0.045);
+  --bg-glass: rgba(11, 11, 14, 0.84);
+
+  /* Hairlines & borders */
+  --divider: rgba(255, 255, 255, 0.08);
+  --border: rgba(255, 255, 255, 0.085);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  /* Neutral Graphite Text Hierarchy (WCAG AA >= 4.5:1) */
+  --text: #f4f4f6;
+  --text-secondary: #b4b4be;
+  --text-muted: #91919e;
+
+  /* Violet Accent */
+  --accent: #7c3aed;
+  --accent-text: #a78bfa;
+  --accent-hover: #8b5cf6;
+  --accent-soft: rgba(139, 92, 246, 0.14);
+  --accent-border: rgba(167, 139, 250, 0.36);
+
+  /* Semantic status */
+  --emerald: #34d366;
+  --emerald-soft: rgba(52, 211, 102, 0.13);
+  --emerald-border: rgba(52, 211, 102, 0.32);
+  --amber: #f5b942;
+  --amber-soft: rgba(245, 185, 66, 0.14);
+
+  /* Shadows */
+  --shadow-device: 0 38px 86px -26px rgba(0, 0, 0, 0.84), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --shadow-window: 0 28px 64px -26px rgba(0, 0, 0, 0.74), 0 0 0 1px rgba(255, 255, 255, 0.08);
+
+  /* Motion tokens */
+  --motion-micro: 140ms;
+  --motion-fast: 220ms;
+  --motion-standard: 340ms;
+  --motion-showcase: 560ms;
+  --motion-ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+  color-scheme: dark;
+}
+
+/* ======================== LIGHT THEME (Light Graphite & Violet, AA) ======================== */
+[data-theme="light"] {
+  --bg: #fafafa;
+  --bg-elevated: #ffffff;
+  --bg-surface: #f2f2f5;
+  --bg-subtle: rgba(17, 17, 20, 0.04);
+  --bg-glass: rgba(250, 250, 250, 0.86);
+
+  --divider: rgba(17, 17, 20, 0.08);
+  --border: rgba(17, 17, 20, 0.09);
+  --border-strong: rgba(17, 17, 20, 0.17);
+
+  --text: #111114;
+  --text-secondary: #4a4a55;
+  --text-muted: #5c5c68;
+
+  --accent: #6d28d9;
+  --accent-text: #6d28d9;
+  --accent-hover: #5b21b6;
+  --accent-soft: rgba(109, 40, 217, 0.09);
+  --accent-border: rgba(109, 40, 217, 0.3);
+
+  --emerald: #15803d;
+  --emerald-soft: rgba(21, 128, 61, 0.1);
+  --emerald-border: rgba(21, 128, 61, 0.28);
+  --amber: #c27803;
+  --amber-soft: rgba(217, 119, 6, 0.12);
+
+  --shadow-device: 0 32px 72px -24px rgba(17, 17, 20, 0.18), 0 0 0 1px rgba(17, 17, 20, 0.08);
+  --shadow-window: 0 24px 56px -24px rgba(17, 17, 20, 0.14), 0 0 0 1px rgba(17, 17, 20, 0.08);
+
+  color-scheme: light;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--bg);
+    color: var(--text);
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+  }
+
+  body {
+    background-color: var(--bg);
+    color: var(--text);
+    margin: 0;
+    min-height: 100dvh;
+    overflow-x: clip;
+  }
+
+  code,
+  kbd,
+  pre,
+  samp {
+    font-family: var(--font-mono);
+  }
+
+  section[id] {
+    scroll-margin-top: 5rem;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: 2px;
+  }
+}
+
+.hero-ambient {
+  background: radial-gradient(
+    58% 42% at 50% 0%,
+    color-mix(in srgb, var(--accent) 12%, transparent) 0%,
+    transparent 100%
+  );
+}
+
+.btn-press {
+  transition:
+    transform var(--motion-micro) var(--motion-ease),
+    background-color var(--motion-micro) var(--motion-ease),
+    border-color var(--motion-micro) var(--motion-ease),
+    color var(--motion-micro) var(--motion-ease);
+}
+
+.btn-press:hover {
+  transform: translateY(-1px);
+}
+
+.btn-press:active {
+  transform: scale(0.98);
+}
+
+@keyframes hero-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hero-stagger {
+  animation: hero-enter var(--motion-showcase) var(--motion-ease) both;
+}
+
+.hero-stagger-delay-1 {
+  animation-delay: 60ms;
+}
+
+.hero-stagger-delay-2 {
+  animation-delay: 120ms;
+}
+
+.hero-stagger-delay-3 {
+  animation-delay: 180ms;
+}
+
+/* Accordion chevron rotation */
+details summary::-webkit-details-marker {
+  display: none;
+}
+
+details[open] .accordion-chevron {
+  transform: rotate(180deg);
+}
+
+.accordion-chevron {
+  transition: transform var(--motion-fast) var(--motion-ease);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Dialog backdrop */
+dialog::backdrop {
+  background: rgba(4, 6, 10, 0.78);
+  backdrop-filter: blur(6px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .hero-stagger,
+  .hero-stagger-delay-1,
+  .hero-stagger-delay-2,
+  .hero-stagger-delay-3 {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+  .btn-press,
+  .accordion-chevron {
+    transition: none;
+  }
+  .btn-press:hover,
+  .btn-press:active {
+    transform: none;
+  }
+}

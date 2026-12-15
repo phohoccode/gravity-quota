@@ -1,0 +1,220 @@
+---
+import type { SiteContent } from "../i18n/types";
+import type { ReleaseInfo } from "../lib/release";
+import Icon from "./Icon.astro";
+
+interface Props {
+  download: SiteContent["download"];
+  release: ReleaseInfo;
+  lang: SiteContent["lang"];
+  copyLabel: string;
+  copiedLabel: string;
+}
+
+const { download, release, lang, copyLabel, copiedLabel } = Astro.props;
+const highlights = lang === "vi" ? release.highlightsVi : release.highlightsEn;
+const zipMeta = release.zipSizeLabel
+  ? `${download.zipMetaPrefix} · ${release.zipSizeLabel}`
+  : download.zipMetaPrefix;
+const exeMeta = release.exeSizeLabel
+  ? `${download.exeMetaPrefix} · ${release.exeSizeLabel}`
+  : download.exeMetaPrefix;
+---
+
+<section id="download" class="border-b border-[var(--divider)] py-16 sm:py-22">
+  <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+    <div class="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
+      <div class="max-w-2xl">
+        <p class="mb-3 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--accent-text)]">
+          {download.eyebrow}
+        </p>
+        <h2 class="text-3xl font-semibold tracking-tight text-[var(--text)] sm:text-5xl sm:leading-[1.08]">
+          {download.title}
+        </h2>
+        <p class="mt-4 text-base leading-relaxed text-[var(--text-secondary)] sm:text-lg">
+          {download.description}
+        </p>
+      </div>
+
+      <div class="font-mono text-xs text-[var(--text-muted)]">
+        <span class="text-[var(--text)]">{release.tag}</span> · {release.publishedAt}
+      </div>
+    </div>
+
+    <!-- 3 bordered package cards (Section 09 standard) -->
+    <div class="mt-10 grid grid-cols-1 gap-5 lg:grid-cols-3">
+      <!-- Package 1: ZIP + PATH Installer (Recommended) -->
+      <div class="flex flex-col justify-between rounded-2xl border border-[var(--accent-border)] bg-[var(--bg-elevated)] p-6">
+        <div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-mono text-xs text-[var(--text-muted)]">{zipMeta}</span>
+            <span class="rounded-md bg-[var(--accent-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--accent-text)]">
+              {download.recommendedBadge}
+            </span>
+          </div>
+
+          <h3 class="mt-4 text-xl font-semibold tracking-tight text-[var(--text)]">
+            {download.zipTitle}
+          </h3>
+          <p class="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+            {download.zipDesc}
+          </p>
+
+          <div class="mt-5 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3">
+            <p class="text-xs text-[var(--text-muted)]">{download.zipCmdLabel}</p>
+            <code class="mt-1 block text-xs text-[var(--accent-text)]">{download.zipCmd}</code>
+          </div>
+        </div>
+
+        <a
+          href={release.zipUrl}
+          class="btn-press mt-6 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-5 text-sm font-semibold text-white hover:bg-[var(--accent-hover)]"
+        >
+          <Icon name="download" class="h-4 w-4" />
+          <span>{download.zipButton}</span>
+        </a>
+      </div>
+
+      <!-- Package 2: Portable gq.exe -->
+      <div class="flex flex-col justify-between rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-6">
+        <div>
+          <span class="font-mono text-xs text-[var(--text-muted)]">{exeMeta}</span>
+          <h3 class="mt-4 text-xl font-semibold tracking-tight text-[var(--text)]">
+            {download.exeTitle}
+          </h3>
+          <p class="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+            {download.exeDesc}
+          </p>
+          <p class="mt-5 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3 text-xs leading-relaxed text-[var(--text-muted)]">
+            {download.exeNote}
+          </p>
+        </div>
+
+        <a
+          href={release.exeUrl}
+          class="btn-press mt-6 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-5 text-sm font-semibold text-[var(--text)] hover:border-[var(--accent-border)]"
+        >
+          <Icon name="download" class="h-4 w-4" />
+          <span>{download.exeButton}</span>
+        </a>
+      </div>
+
+      <!-- Package 3: Build from Source -->
+      <div class="flex flex-col justify-between rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-6">
+        <div>
+          <span class="font-mono text-xs text-[var(--text-muted)]">{download.sourceMeta}</span>
+          <h3 class="mt-4 text-xl font-semibold tracking-tight text-[var(--text)]">
+            {download.sourceTitle}
+          </h3>
+          <p class="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+            {download.sourceDesc}
+          </p>
+
+          <div class="mt-5 flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3">
+            <code class="overflow-x-auto text-xs text-[var(--accent-text)]">
+              {download.sourceCmd}
+            </code>
+            <button
+              type="button"
+              data-copy-text={download.sourceCmd}
+              data-label-default={copyLabel}
+              data-label-copied={copiedLabel}
+              class="inline-flex h-8 shrink-0 items-center gap-1 rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-2 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text)]"
+            >
+              <Icon name="copy" class="h-3 w-3" />
+              <span data-copy-label>{copyLabel}</span>
+            </button>
+          </div>
+        </div>
+
+        <a
+          href="https://github.com/phohoccode/gravity-quota"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn-press mt-6 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-5 text-sm font-semibold text-[var(--text)] hover:border-[var(--accent-border)]"
+        >
+          <Icon name="github" class="h-4 w-4" />
+          <span>{download.sourceButton}</span>
+        </a>
+      </div>
+    </div>
+
+    <!-- Honest SmartScreen & SHA-256 verification row -->
+    <div class="mt-8 grid gap-6 border-t border-[var(--divider)] pt-6 lg:grid-cols-12">
+      <div class="lg:col-span-6">
+        <p class="text-xs font-semibold uppercase tracking-[0.1em] text-[var(--amber)]">
+          {download.smartScreenTitle}
+        </p>
+        <p class="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)] sm:text-sm">
+          {download.smartScreenBody}
+        </p>
+      </div>
+
+      <div class="lg:col-span-6">
+        <div class="flex items-center justify-between gap-3">
+          <p class="text-xs font-semibold uppercase tracking-[0.1em] text-[var(--text-muted)]">
+            {download.checksumTitle}
+          </p>
+          <a
+            href={release.checksumsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-text)] hover:underline"
+          >
+            <span>{download.checksumLinkLabel}</span>
+            <Icon name="external" class="h-3 w-3" />
+          </a>
+        </div>
+        <div class="mt-2 flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2.5">
+          <code class="overflow-x-auto text-xs text-[var(--text)]">
+            {download.checksumCommand}
+          </code>
+          <button
+            type="button"
+            data-copy-text={download.checksumCommand}
+            data-label-default={copyLabel}
+            data-label-copied={copiedLabel}
+            class="inline-flex h-8 shrink-0 items-center gap-1 rounded border border-[var(--border)] bg-[var(--bg-surface)] px-2 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text)]"
+          >
+            <Icon name="copy" class="h-3 w-3" />
+            <span data-copy-label>{copyLabel}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Collapsible Release Notes & Checksums -->
+    <details class="mt-6 border-t border-[var(--divider)] pt-4">
+      <summary class="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-[var(--text)] hover:text-[var(--accent-text)]">
+        <span>{download.releaseNotesSummary} ({release.tag})</span>
+        <Icon name="chevron" class="accordion-chevron h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+      </summary>
+      <div class="mt-4 space-y-4 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] p-5">
+        <ul class="space-y-2 text-sm text-[var(--text-secondary)]">
+          {
+            highlights.map((line) => (
+              <li class="flex items-start gap-2">
+                <Icon name="check" class="mt-0.5 h-4 w-4 shrink-0 text-[var(--emerald)]" />
+                <span>{line}</span>
+              </li>
+            ))
+          }
+        </ul>
+        {
+          release.checksumsText && (
+            <pre class="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-3 font-mono text-xs text-[var(--text-secondary)]">{release.checksumsText}</pre>
+          )
+        }
+        <a
+          href={release.releaseUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-text)] hover:underline"
+        >
+          <span>{download.allReleasesLabel}</span>
+          <Icon name="external" class="h-3.5 w-3.5" />
+        </a>
+      </div>
+    </details>
+  </div>
+</section>

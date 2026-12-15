@@ -1,0 +1,251 @@
+---
+import type { SiteContent } from "../i18n/types";
+import Icon from "./Icon.astro";
+
+interface Props {
+  trust: SiteContent["trust"];
+}
+
+const { trust } = Astro.props;
+---
+
+<section id="trust" class="border-b border-[var(--divider)] py-16 sm:py-22">
+  <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+    <div class="max-w-3xl">
+      <p class="mb-3 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--accent-text)]">
+        {trust.eyebrow}
+      </p>
+      <h2 class="text-3xl font-semibold tracking-tight text-[var(--text)] sm:text-5xl sm:leading-[1.08]">
+        {trust.title}
+      </h2>
+      <p class="mt-4 text-base leading-relaxed text-[var(--text-secondary)] sm:text-lg">
+        {trust.description}
+      </p>
+    </div>
+
+    <!-- 4-column open KPI metrics (edge-aligned) -->
+    <div class="mt-12 grid grid-cols-1 gap-px border-y border-[var(--divider)] bg-[var(--divider)] sm:grid-cols-2 lg:grid-cols-4">
+      {
+        trust.metrics.map((metric) => (
+          <div class="metric-grid-item bg-[var(--bg)]">
+            <div class="flex items-baseline gap-2">
+              <span class="font-mono text-3xl font-semibold tracking-tight tabular-nums text-[var(--text)] xl:text-[42px]">
+                {metric.value}
+              </span>
+              <span class="font-mono text-sm font-medium text-[var(--accent-text)]">
+                {metric.unit}
+              </span>
+            </div>
+            <p class="mt-2 text-sm font-semibold text-[var(--text)]">{metric.label}</p>
+            <p class="mt-1.5 text-xs leading-relaxed text-[var(--text-muted)]">{metric.note}</p>
+          </div>
+        ))
+      }
+    </div>
+
+    <div class="mt-4 flex flex-col justify-between gap-2 text-xs leading-relaxed text-[var(--text-muted)] sm:flex-row sm:items-center">
+      <p class="max-w-3xl">{trust.benchmarkNote}</p>
+      <a
+        href={trust.benchmarkLinkHref}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="inline-flex shrink-0 items-center gap-1 font-semibold text-[var(--accent-text)] hover:underline"
+      >
+        <span>{trust.benchmarkLinkLabel}</span>
+        <Icon name="external" class="h-3.5 w-3.5" />
+      </a>
+    </div>
+
+    <!-- Data Freshness States (Live / Cached / Stale / Unavailable) -->
+    <div class="mt-12 border-t border-[var(--divider)] pt-10">
+      <div class="max-w-2xl">
+        <h3 class="text-lg font-semibold tracking-tight text-[var(--text)] sm:text-xl">
+          {trust.freshnessTitle}
+        </h3>
+        <p class="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+          {trust.freshnessDescription}
+        </p>
+      </div>
+
+      <div class="mt-6 grid grid-cols-1 gap-px border-y border-[var(--divider)] bg-[var(--divider)] sm:grid-cols-2 lg:grid-cols-4">
+        {
+          trust.freshnessStates.map((item) => (
+            <div class="freshness-grid-item bg-[var(--bg)]">
+              <span
+                class:list={[
+                  "inline-block font-mono text-xs font-semibold uppercase tracking-wider",
+                  item.tone === "emerald" && "text-[var(--emerald)]",
+                  item.tone === "accent" && "text-[var(--accent-text)]",
+                  item.tone === "amber" && "text-[var(--amber)]",
+                  item.tone === "muted" && "text-[var(--text-muted)]",
+                ]}
+              >
+                {item.state}
+              </span>
+              <p class="mt-2 text-xs leading-relaxed text-[var(--text-secondary)] sm:text-sm">
+                {item.customerMeaning}
+              </p>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+
+    <!-- 3-column open Privacy & Transparency grid -->
+    <div class="mt-12 grid grid-cols-1 gap-8 border-t border-[var(--divider)] pt-10 md:grid-cols-3">
+      {
+        trust.privacyItems.map((item) => (
+          <div>
+            <div class="mb-3 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--emerald-border)] bg-[var(--emerald-soft)] text-[var(--emerald)]">
+              <Icon name="shield" class="h-4 w-4" />
+            </div>
+            <h3 class="text-lg font-semibold tracking-tight text-[var(--text)]">
+              {item.title}
+            </h3>
+            <p class="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+              {item.description}
+            </p>
+          </div>
+        ))
+      }
+    </div>
+
+    <!-- Progressive Disclosure: Technical benchmark & storage boundaries -->
+    <details class="mt-10 border-t border-[var(--divider)] pt-5">
+      <summary class="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-[var(--text)] hover:text-[var(--accent-text)]">
+        <span>{trust.deepDiveSummary}</span>
+        <Icon name="chevron" class="accordion-chevron h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+      </summary>
+      <div class="mt-4 overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)]">
+        <table class="w-full min-w-[540px] border-collapse text-left text-xs">
+          <thead>
+            <tr class="border-b border-[var(--divider)] bg-[var(--bg-surface)] text-[var(--text-muted)]">
+              {
+                trust.deepDiveColumns.map((col) => (
+                  <th class="px-4 py-3 font-semibold uppercase tracking-wider">{col}</th>
+                ))
+              }
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[var(--divider)]">
+            {
+              trust.deepDiveRows.map((row) => (
+                <tr>
+                  <td class="px-4 py-3 font-medium text-[var(--text)]">{row[0]}</td>
+                  <td class="px-4 py-3 font-mono text-[var(--accent-text)]">{row[1]}</td>
+                  <td class="px-4 py-3 text-[var(--text-secondary)]">{row[2]}</td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+        <div class="border-t border-[var(--divider)] px-4 py-3 text-xs leading-relaxed text-[var(--text-muted)]">
+          <p>{trust.deepDiveBoundary}</p>
+          <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            <span class="font-semibold text-[var(--text-secondary)]">{trust.devDocsTitle}</span>
+            {
+              trust.devDocsLinks.map((doc) => (
+                <a
+                  href={doc.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-flex items-center gap-1 font-medium text-[var(--accent-text)] hover:underline"
+                >
+                  <span>{doc.label}</span>
+                  <Icon name="external" class="h-3 w-3" />
+                </a>
+              ))
+            }
+          </div>
+        </div>
+      </div>
+    </details>
+  </div>
+</section>
+
+<style>
+  /* Mobile (1 column): flush with section edges */
+  .metric-grid-item {
+    padding-block: 1.5rem;
+    padding-inline: 0;
+  }
+
+  .freshness-grid-item {
+    padding-block: 1.25rem;
+    padding-inline: 0;
+  }
+
+  /* Tablet (2 columns) */
+  @media (min-width: 640px) and (max-width: 1023px) {
+    .metric-grid-item {
+      padding-block: 1.75rem;
+    }
+
+    .metric-grid-item:nth-child(2n + 1) {
+      padding-inline-start: 0;
+      padding-inline-end: 1.75rem;
+    }
+
+    .metric-grid-item:nth-child(2n) {
+      padding-inline-start: 1.75rem;
+      padding-inline-end: 0;
+    }
+
+    .freshness-grid-item {
+      padding-block: 1.25rem;
+    }
+
+    .freshness-grid-item:nth-child(2n + 1) {
+      padding-inline-start: 0;
+      padding-inline-end: 1.25rem;
+    }
+
+    .freshness-grid-item:nth-child(2n) {
+      padding-inline-start: 1.25rem;
+      padding-inline-end: 0;
+    }
+  }
+
+  /* Desktop (4 columns) */
+  @media (min-width: 1024px) {
+    .metric-grid-item {
+      padding-block: 1.75rem;
+    }
+
+    .metric-grid-item:nth-child(4n + 1) {
+      padding-inline-start: 0;
+      padding-inline-end: 1.75rem;
+    }
+
+    .metric-grid-item:nth-child(4n + 2),
+    .metric-grid-item:nth-child(4n + 3) {
+      padding-inline-start: 1.75rem;
+      padding-inline-end: 1.75rem;
+    }
+
+    .metric-grid-item:nth-child(4n) {
+      padding-inline-start: 1.75rem;
+      padding-inline-end: 0;
+    }
+
+    .freshness-grid-item {
+      padding-block: 1.25rem;
+    }
+
+    .freshness-grid-item:nth-child(4n + 1) {
+      padding-inline-start: 0;
+      padding-inline-end: 1.25rem;
+    }
+
+    .freshness-grid-item:nth-child(4n + 2),
+    .freshness-grid-item:nth-child(4n + 3) {
+      padding-inline-start: 1.25rem;
+      padding-inline-end: 1.25rem;
+    }
+
+    .freshness-grid-item:nth-child(4n) {
+      padding-inline-start: 1.25rem;
+      padding-inline-end: 0;
+    }
+  }
+</style>

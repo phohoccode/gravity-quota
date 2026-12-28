@@ -1,188 +1,266 @@
+<div align="center">
+
+<img src="site/public/favicon.svg" alt="GravityQuota logo" width="72" height="72" />
+
 # GravityQuota
 
-GravityQuota (`gq`) là ứng dụng terminal (TUI/CLI) trên Windows giúp theo dõi quota còn lại, thời điểm reset, lịch sử tiêu thụ và nhận cảnh báo desktop cho nhiều tài khoản **Google Antigravity** trên cùng một máy.
+**Local-first Windows quota monitor for Google Antigravity.**
 
-![Dashboard GravityQuota v0.5.0 hiển thị danh sách tài khoản, thanh quota, trạng thái Alerts và thanh phím tắt gọn 1 dòng trong Windows Terminal](docs/assets/dashboard-windows-terminal.png)
+Track remaining AI model limits, reset countdowns, desktop alerts, and local usage history across multiple accounts from one lightweight terminal dashboard or system tray icon.
 
-*Giao diện Dashboard GravityQuota v0.5.0 trong Windows Terminal (dữ liệu minh họa).*
+<p>
+  <a href="https://github.com/phohoccode/gravity-quota/releases/latest"><img src="https://img.shields.io/github/v/release/phohoccode/gravity-quota?label=release" alt="Latest Release" /></a>
+  <a href="https://github.com/phohoccode/gravity-quota/actions/workflows/release.yml"><img src="https://github.com/phohoccode/gravity-quota/actions/workflows/release.yml/badge.svg" alt="Release Windows workflow" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-7c3aed" alt="MIT License" /></a>
+  <a href="#system-requirements"><img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Windows x64" /></a>
+  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.26+" /></a>
+</p>
 
-## Tính năng chính
+<p>
+  <strong>English</strong> · <a href="README.vi.md">Tiếng Việt</a>
+</p>
 
-- **Quản lý nhiều tài khoản tách biệt:** Mỗi profile được lưu phiên cục bộ riêng thông qua Antigravity CLI (`agy`) chính thức. GravityQuota hoạt động local-first, không gửi telemetry.
-- **Dashboard trực quan & tối giản:** Hiển thị hạn mức theo nhóm model, thanh tiến độ, đồng hồ đếm ngược đến giờ reset, thanh thao tác gọn 1 dòng kèm menu **Actions (`M`)** và màn hình **Overview (`O`)**.
-- **Tự động làm mới linh hoạt:** Hỗ trợ 3 chế độ làm mới (**Adaptive**, **Fixed Interval**, **Manual Only**), cấu hình ngay trong **Settings (`S`)**.
-- **Cảnh báo Windows Toast & System Tray (`T` / `gq tray`):** Tự động thông báo khi sắp hết/cạn quota (kèm gợi ý tài khoản khác còn nhiều quota nhất), khi vừa reset hoặc phiên hết hạn; thu gọn xuống khay hệ thống với icon `GQ` đổi màu động và submenu **Focus account** theo dõi đúng tài khoản bạn chọn.
-- **Lịch sử & Analytics cục bộ (`F4`):** Ghi nhận lịch sử quota vào SQLite trên máy, vẽ biểu đồ xu hướng (1h – 90d), dự báo thời gian còn lại, so sánh tối đa 3 tài khoản và xuất CSV.
-- **Hỗ trợ CLI & JSON:** Dễ dàng tích hợp vào script với các lệnh `quota`, `refresh`, `watch`, `history`, `analytics`, `alerts`, `tray`.
+<p>
+  <a href="https://gq.phodev.xyz/">Website</a> ·
+  <a href="https://github.com/phohoccode/gravity-quota/releases/latest">Download</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="docs/CLI_REFERENCE.md">CLI Reference</a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture</a>
+</p>
 
-## Ảnh minh họa
+<br />
 
-### Cảnh báo Desktop & Windows System Tray (`T` / `gq tray`)
+<img src="docs/assets/dashboard-windows-terminal.png" alt="GravityQuota v0.5.0 dashboard in Windows Terminal showing multiple account profiles, quota bars, alert status, and compact key hints" width="900" />
 
-![Minh họa icon System Tray đổi màu động theo trạng thái quota, tooltip 2 dòng, menu Focus account và thông báo Windows Toast](docs/assets/tray-and-alerts.png)
+<sub><em>GravityQuota v0.5.0 running in Windows Terminal (illustrative demo data).</em></sub>
 
-*Icon `GQ` đổi màu theo trạng thái quota, tooltip 2 dòng theo tài khoản đang ghim, menu chuột phải đổi nhanh tài khoản và Windows Toast tự gợi ý tài khoản dự phòng.*
+</div>
 
-### Lịch sử & Phân tích cục bộ (`F4`)
+---
 
-![Giao diện Analytics F4 của GravityQuota hiển thị biểu đồ quota còn lại, mốc reset và ước tính thời gian còn lại](docs/assets/analytics-windows-terminal.png)
+## Overview
 
-*Biểu đồ lịch sử 6 giờ kèm mốc reset (`R`), mức tiêu thụ (pp) và dự báo thời gian còn lại.*
+When working with multiple **Google Antigravity** accounts, checking remaining limits and reset times usually means switching contexts repeatedly. **GravityQuota** (`gq`) solves this with a single, quiet Windows CLI/TUI utility and system tray companion that shows every connected profile in one place—while keeping OAuth, credentials, and quota storage strictly local on your machine.
 
-### Menu thao tác nhanh (`M`) & Cài đặt (`S`)
+> **Important scope note:** GravityQuota only **monitors and displays** quotas reported by the official Google Antigravity CLI (`agy`). It does **not** bypass or increase limits, count raw API tokens, send telemetry, or automatically switch accounts inside your IDE.
 
-![Popup Actions M và màn hình Settings S cấu hình Refresh, History và Desktop Alerts](docs/assets/actions-and-settings.png)
+## Key Features
 
-*Menu **Actions (`M`)** gom gọn các thao tác quản lý tài khoản và màn hình **Settings (`S`)** cấu hình làm mới, lịch sử và cảnh báo desktop.*
+- **Isolated multi-account profiles** — Keep work and personal Antigravity sessions separated under `%LOCALAPPDATA%\GravityQuota` with Windows NTFS private ACLs.
+- **Interactive terminal dashboard (TUI)** — View remaining limits by model group, progress bars, reset countdowns, multi-account **Overview (`O`)**, and compact **Actions (`M`)** / **Settings (`S`)** dialogs.
+- **Adaptive refresh scheduling** — Supports **Adaptive** (30s selected / 120s background with jitter), **Fixed Interval**, and **Manual Only** modes with clear freshness labels (`Live`, `Cached`, `Stale`, `Unavailable`).
+- **Windows System Tray & Toast alerts** — Minimize with `T` (or `gq tray -d`) to a dynamic color-coded `GQ` tray icon with a 2-line tooltip, **Focus account** switcher, anti-spam alerts (once per reset cycle), and suggestions for the backup account with the most remaining quota.
+- **Local quota history & analytics (`F4`)** — Store snapshots locally in SQLite (`modernc.org/sqlite`), inspect trends from `1h` to `90d`, view reset markers (`R`), compare up to 3 accounts, see rough depletion estimates, and export CSV/JSON safely.
+- **Scriptable CLI & JSON output** — Integrate checks into PowerShell or automation workflows with `gq quota --json`, `gq refresh`, `gq watch`, `gq history`, `gq analytics`, `gq alerts`, `gq tray`, `gq doctor`, and `gq version --json`.
 
-## Yêu cầu & Cài đặt
+## Screenshots
 
-**Yêu cầu:** Windows x64, phân vùng NTFS cục bộ và [Antigravity CLI](https://antigravity.google) (`agy` — có thể cài trực tiếp ngay trong GravityQuota ở lần chạy đầu).
+| System Tray & Windows Toast Alerts (`T` / `gq tray`) | Local History & Analytics (`F4`) |
+| :---: | :---: |
+| <img src="docs/assets/tray-and-alerts.png" alt="GravityQuota dynamic tray icon states, Focus account menu, and native Windows Toast notifications" width="460" /> | <img src="docs/assets/analytics-windows-terminal.png" alt="GravityQuota F4 analytics chart showing 6-hour quota history, reset markers, and remaining time estimate" width="460" /> |
+| <sub>Color-coded `GQ` icon, 2-line tooltip, right-click switcher, and smart alerts.</sub> | <sub>Trend chart (`1h`–`90d`), reset markers (`R`), and percentage-point usage.</sub> |
 
-### Tải bản dựng sẵn (Windows x64)
+| Quick Actions Menu (`M`) | Settings (`S`) |
+| :---: | :---: |
+| <img src="docs/assets/actions-windows-terminal.png" alt="GravityQuota M Actions popup menu for managing accounts" width="460" /> | <img src="docs/assets/settings-windows-terminal.png" alt="GravityQuota S Settings view for refresh, history, and alert configuration" width="460" /> |
+| <sub>Refresh all, filter, add, re-authenticate, rename, or remove profiles.</sub> | <sub>Configure Adaptive/Fixed/Manual refresh, history retention, and Toast alerts.</sub> |
 
-Tải phiên bản mới nhất tại trang [**GitHub Releases**](https://github.com/phohoccode/gravity-quota/releases/latest):
+<sub>*All screenshots use illustrative demo data.*</sub>
 
-- **Chạy ngay không cần cài đặt:** Tải `gq.exe` và nhấp đúp để mở dashboard (hoặc chạy từ Windows Terminal).
-- **Cài vào PATH (khuyên dùng cho CLI):** Tải `GravityQuota-v0.5.0-windows-amd64.zip`, giải nén rồi chạy trong PowerShell tại thư mục vừa giải nén:
+## System Requirements
 
-```powershell
-.\install-windows.ps1            # Cài gq.exe vào %LOCALAPPDATA%\Programs\GravityQuota và thêm vào PATH
-.\install-windows.ps1 -Uninstall # Gỡ cài đặt (giữ nguyên dữ liệu profile)
-```
+| Requirement | Details |
+| --- | --- |
+| **Operating System** | Windows 10 or Windows 11 (`x64` / `amd64`) |
+| **Filesystem** | Local **NTFS** volume (required for protected ACL profile isolation; network/FAT32 drives are unsupported) |
+| **Dependency** | Official [Google Antigravity CLI](https://antigravity.google) (`agy` — can be installed from inside GravityQuota on first launch) |
+| **Build from Source** | Go `1.26+` on Windows `x64` (no CGO required) |
 
-> **Lưu ý Windows SmartScreen:** File `gq.exe` hiện chưa được ký chứng chỉ số Authenticode. Khi chạy lần đầu, nếu Windows hiển thị cảnh báo *"Windows protected your PC"*, chọn **More info → Run anyway**.
+## Installation
 
-**Kiểm tra toàn vẹn file (SHA-256):** Đối chiếu mã băm với file `SHA256SUMS.txt` đính kèm trên trang Release:
+### Download pre-built release (Windows x64)
+
+Download the latest release from [**GitHub Releases**](https://github.com/phohoccode/gravity-quota/releases/latest):
+
+1. **Recommended — ZIP + PATH installer:** Download `GravityQuota-v<version>-windows-amd64.zip`, extract it, and run in PowerShell:
+
+   ```powershell
+   .\install-windows.ps1            # Installs gq.exe to %LOCALAPPDATA%\Programs\GravityQuota and adds it to user PATH
+   .\install-windows.ps1 -Uninstall # Removes gq.exe and PATH entry (retains profile data)
+   ```
+
+2. **Portable single executable:** Download `gq.exe` and double-click it to open the dashboard (or run it directly from Windows Terminal).
+
+> **Windows SmartScreen notice:** `gq.exe` is currently unsigned (`Authenticode: NotSigned`). On first launch, Windows may display *"Windows protected your PC"*. Verify the SHA-256 hash below first, then select **More info → Run anyway** if you choose to proceed.
+
+### Verify checksum (SHA-256)
+
+Compare your downloaded file against `SHA256SUMS.txt` attached to the GitHub Release:
 
 ```powershell
 Get-FileHash .\gq.exe -Algorithm SHA256
 ```
 
-### Build từ mã nguồn
+### Build from source
 
-Cần **Go 1.26+** trên Windows x64. Chạy trong PowerShell từ thư mục gốc của dự án:
-
-```powershell
-# Build đầy đủ bản phân phối (gq.exe, ZIP và SHA256SUMS.txt) vào dist\
-.\scripts\build-windows.ps1
-.\dist\gq.exe
-```
-
-Hoặc build nhanh trực tiếp bằng Go:
+Requires **Go 1.26+** on Windows `x64`:
 
 ```powershell
+# Quick build
 go build -o gq.exe ./cmd/gq
 .\gq.exe
+
+# Full release-style package (dist\gq.exe, ZIP, notices, SHA256SUMS.txt)
+.\scripts\build-windows.ps1
 ```
 
-## Hướng dẫn sử dụng
+## Quick Start
 
-### 1. Khởi chạy và đăng nhập lần đầu
+1. Run `gq` in Windows Terminal (or double-click `gq.exe`).
+2. If `agy` is not installed yet, select **Set up → Install** and press `Enter`.
+3. Press `A` to add a profile, enter a lowercase name (e.g., `work`), select **Continue with Google**, and finish sign-in in your browser.
+4. GravityQuota verifies the isolated session and displays your quotas automatically.
+5. Press `T` anytime to minimize to the **Windows System Tray**, or `F4` to inspect local history charts.
 
-1. Chạy `gq` trong Windows Terminal (hoặc nhấp đúp `gq.exe`).
-2. Nếu máy chưa có Antigravity CLI, chọn **Set up → Install** rồi nhấn `Enter`.
-3. Chọn **Add account** (phím `A`), nhập tên profile rồi chọn **Continue with Google** và hoàn tất đăng nhập trên trình duyệt.
-4. GravityQuota tự xác minh phiên, tải quota và hiển thị profile trên dashboard.
+### Essential Dashboard Shortcuts
 
-### 2. Phím tắt trên Dashboard
-
-| Phím | Chức năng |
+| Key | Action |
 | --- | --- |
-| `R` / `Shift+R` | Làm mới tài khoản đang chọn / Làm mới tất cả |
-| `M` | Mở menu **Actions** (Refresh All, Find, Add, Sign in, Rename, Remove) |
-| `A` / `L` / `N` / `D` | Thêm tài khoản / Đăng nhập lại / Đổi tên / Xóa tài khoản (phím tắt trực tiếp) |
-| `/` | Tìm kiếm, lọc tài khoản |
-| `O` | Mở màn hình **Overview** (tổng quan nhiều tài khoản) |
-| `F4` | Mở màn hình **Analytics** (lịch sử và biểu đồ quota) |
-| `T` | Thu gọn xuống **Windows System Tray** theo đúng tài khoản đang chọn |
-| `S` | Mở **Settings** (auto-refresh, lịch sử, cảnh báo Toast, hiển thị; nhấn `T` gửi cảnh báo thử) |
-| `F3` / `?` / `Q` | Thông tin ứng dụng (About) / Trợ giúp / Thoát |
+| `R` / `Shift+R` | Refresh selected account / Refresh all accounts |
+| `M` | Open **Actions** menu (Refresh All, Find, Add, Sign in, Rename, Remove) |
+| `A` / `L` / `N` / `D` | Direct Add / Re-login / Rename / Remove profile |
+| `/` | Filter accounts by profile name |
+| `O` | Open multi-account **Overview** |
+| `F4` | Open local **Analytics** & usage charts |
+| `T` | Minimize to **Windows System Tray** focused on selected account |
+| `S` | Open **Settings** (Refresh mode, History, Toast alerts; `T` sends a test alert) |
+| `F3` / `?` / `Q` | About / Help / Quit |
 
-### 3. System Tray & Cảnh báo Desktop
+## CLI Usage
 
-- Nhấn **`T`** trên Dashboard (hoặc chạy `gq tray -d`) để đẩy GravityQuota xuống khay hệ thống Windows:
-  - Icon **`GQ`** đổi màu tự động theo trạng thái của tài khoản đang ghim (**Xanh lá**: `> 20%`, **Vàng**: `≤ 20%`, **Đỏ**: `0%` hoặc cần đăng nhập, **Xám**: chờ dữ liệu).
-  - Rê chuột xem tooltip 2 dòng theo từng nhóm model; **nhấp đúp** để mở lại Dashboard; **chuột phải** để chọn **Focus account** (đổi tài khoản theo dõi hoặc chọn **All accounts**), làm mới, tạm tắt cảnh báo (`Mute 1h`), gửi cảnh báo thử hoặc thoát.
-- Windows Toast Alerts mặc định bật, chống spam 1 lần/chu kỳ reset, tự gom nhiều cảnh báo cùng lúc thành 1 Toast và tự động gợi ý tài khoản dự phòng còn nhiều quota nhất.
-
-### 4. Lịch sử & Analytics (`F4`)
-
-Nhấn `F4` từ dashboard để xem biểu đồ Remaining quota, Quota used, so sánh tối đa 3 tài khoản và các mốc reset.
-
-- **Điều hướng:** `Tab` / `Shift+Tab` chọn bộ lọc (Account, Model group, Quota type, Range, View); `Left` / `Right` đổi giá trị; `1`–`6` chọn nhanh khoảng thời gian (`1h`, `6h`, `24h`, `7d`, `30d`, `90d`).
-- **Tiện ích:** `D` xem chi tiết mẫu (Data Details), `E` xuất CSV, `S` cài đặt History, `C` xóa lịch sử, `?` mở hướng dẫn, `Esc` quay lại.
-- **Lưu ý:** Lịch sử chỉ ghi cục bộ khi dashboard hoặc CLI thực hiện Live refresh thành công (không tạo thêm request nền riêng cho Analytics).
-
-### 5. Các lệnh CLI phổ biến
-
-Dùng `gq --help` hoặc `gq <lệnh> --help` để xem đầy đủ cờ tùy chọn.
+Run `gq --help` or see the complete [CLI Reference](docs/CLI_REFERENCE.md) for every command, flag, and configuration field.
 
 ```powershell
-# Quản lý profile & kiểm tra hệ thống
-gq list
+# Manage profiles & verify environment
 gq add work
 gq login work
-gq remove work --yes
+gq list
 gq doctor
 
-# Xem và theo dõi quota
-gq quota                  # Xem quota tất cả profile
-gq quota --json           # Xuất JSON cho script
-gq refresh work           # Làm mới trực tiếp một profile
-gq watch                  # Theo dõi liên tục trên terminal
+# Inspect and monitor quotas
+gq quota                        # Show all profiles
+gq quota --json                 # Machine-readable JSON output on stdout
+gq refresh work                 # Request a fresh live snapshot for one profile
+gq watch --interval 5m          # Monitor continuously in the terminal
 
-# Lịch sử & phân tích cục bộ (không gọi provider)
+# Local history & analytics (never calls agy)
 gq history settings --enabled=true --retention 30
 gq history work --range 7d
 gq analytics work --range 24h --json
 gq history export work --range 7d --format csv --out work-history.csv
-gq history clear work --yes
 
-# Cảnh báo desktop & chạy nền System Tray
-gq tray -d                                # Chạy ngầm ở Windows System Tray
-gq tray -d --account work                 # Chạy ngầm và ghim theo tài khoản work
-gq alerts status                          # Xem cấu hình cảnh báo hiện tại
-gq alerts test                            # Gửi thử một thông báo Windows Toast
-gq alerts mute 2h                         # Tạm tắt cảnh báo trong 2 giờ
-gq alerts unmute                          # Bật lại cảnh báo
-gq alerts config --threshold 15           # Đổi ngưỡng cảnh báo thấp (1–99%)
+# System tray & desktop alerts
+gq tray -d --account work       # Start tray monitor in the background focused on work
+gq alerts status                # Show current alert settings
+gq alerts test                  # Send a test Windows Toast notification
+gq alerts config --threshold 15 # Warn below 15% remaining quota
 
-# Kiểm tra phiên bản
-gq version
+# Product & build metadata
+gq version --json
 ```
 
-## Phát triển
+### Data Freshness States
 
-### Cấu trúc dự án
+| Status | Meaning |
+| --- | --- |
+| `Live` | Fresh quota snapshot fetched directly from Antigravity. |
+| `Cached` | Recent snapshot reused within `--cache-ttl` (default `15s`) to avoid redundant calls. |
+| `Stale` | Older saved snapshot retained after a failed refresh or pending retry (`>= 5m` in TUI). |
+| `Unavailable` | No snapshot available yet, or the profile requires a new Google sign-in. |
+
+## Architecture Overview
+
+GravityQuota delegates authentication and quota retrieval to the official `agy` binary in isolated subprocesses—there is no GravityQuota backend server, proxy, or telemetry endpoint.
+
+```mermaid
+flowchart LR
+    U[User · TUI / CLI / Tray] --> GQ[GravityQuota gq.exe]
+    GQ --> P[Profile Store · Local NTFS + ACL]
+    GQ --> A[Official agy CLI Subprocess]
+    A --> G[Google OAuth & Antigravity Quota]
+    P --> H[Local SQLite History & Exports]
+    GQ --> T[Windows System Tray & Toast Alerts]
+```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for package responsibilities, scheduler design, and the static landing site pipeline (`site/`).
+
+## Measured Performance Highlights
+
+Controlled local checks on Windows 11 (`x64`), Intel Core i5-11400H, Go `1.27.5` (mock/idle harnesses — not provider SLOs):
+
+| Metric | Observed Result | Scope |
+| --- | --- | --- |
+| Idle TUI memory | `19.6–20.9 MB` working set | Empty store, 3 × 60s idle windows |
+| TUI render (500 profiles) | `0.76 ms/frame` | Synthetic stress view, `120×40` terminal |
+| CLI startup (`gq version`) | `29.5 ms` median (`p95 50.8 ms`) | 30 direct starts, stdout/stderr redirected |
+| Scheduler due-check (500 profiles) | `70.41 µs/tick` | `12 KB/tick`, mock scheduler harness |
+
+Full methodology, caveats, and analytics scale runs are documented in [docs/audit/PERFORMANCE_REPORT.md](docs/audit/PERFORMANCE_REPORT.md) and [docs/audit/ANALYTICS_PERFORMANCE_REPORT.md](docs/audit/ANALYTICS_PERFORMANCE_REPORT.md).
+
+## Project Structure
 
 ```text
 gravity-quota/
-├── cmd/gq/              Điểm vào CLI và TUI
+├── cmd/
+│   ├── gq/                 CLI and TUI entry point
+│   ├── notices/            Third-party license notice generator
+│   └── release/            Windows build metadata & resource generator
 ├── internal/
-│   ├── agy/             Tích hợp Antigravity CLI (OAuth, truy vấn quota)
-│   ├── alerts/          Đánh giá chuyển trạng thái, chống spam và Windows Toast
-│   ├── analytics/       Tính toán metrics, reset evidence và dự báo
-│   ├── buildinfo/       Thông tin phiên bản và bản dựng
-│   ├── dashboard/       Giao diện terminal (Bubble Tea) và scheduler
-│   ├── history/         Lưu trữ lịch sử SQLite và xuất dữ liệu
-│   ├── profiles/        Quản lý profile, cách ly phiên NTFS và cache
-│   └── tray/            Windows System Tray và icon trạng thái động
-├── scripts/             Script build, cài đặt và kiểm thử trên Windows
-└── docs/                Tài liệu kiến trúc, bảo mật, ảnh minh họa và nghiên cứu
+│   ├── agy/                Official Antigravity CLI integration (OAuth, quota probe, Job Object)
+│   ├── alerts/             Transition evaluation, anti-spam cooldown, Windows Toast alerts
+│   ├── analytics/          Metrics, reset evidence, forecasts, CSV/JSON report export
+│   ├── buildinfo/          Centralized product identity and build metadata
+│   ├── dashboard/          Bubble Tea TUI, views, and adaptive refresh scheduler
+│   ├── history/            Local SQLite observation storage and export helpers
+│   ├── profiles/           Profile store, NTFS ACL isolation, locking, and cache
+│   ├── release/            Release metadata and icon validation
+│   └── tray/               Windows System Tray and dynamic status icon rendering
+├── scripts/                Windows build, install, validation, and isolation scripts
+├── site/                   Bilingual Astro + Tailwind landing site & PWA (gq.phodev.xyz)
+└── docs/                   Architecture, CLI reference, analytics, audit, legal, and assets
 ```
 
-### Kiểm thử
+## Documentation
 
-```powershell
-go test ./...
-go vet ./...
-```
+- **Users & Developers:** [CLI Reference](docs/CLI_REFERENCE.md) · [Architecture](docs/ARCHITECTURE.md) · [Content Governance](docs/CONTENT_GOVERNANCE.md)
+- **Analytics & Storage:** [Analytics Architecture](docs/analytics/ARCHITECTURE.md) · [Metrics](docs/analytics/ANALYTICS_METRICS.md) · [Database Schema](docs/analytics/DATABASE_SCHEMA.md) · [Data Retention](docs/analytics/DATA_RETENTION.md) · [Privacy Notes](docs/analytics/PRIVACY.md)
+- **Audits & Engineering:** [Security Audit](docs/audit/SECURITY_AUDIT.md) · [Threat Model](docs/audit/THREAT_MODEL.md) · [Performance Report](docs/audit/PERFORMANCE_REPORT.md) · [Known Issues](docs/audit/KNOWN_ISSUES.md) · [Research Notes](docs/research.md)
+- **Community & Governance:** [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security Policy](SECURITY.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md)
 
-Tài liệu kỹ thuật chi tiết được lưu trong thư mục `docs/` (ví dụ: [kiến trúc Analytics](docs/analytics/ARCHITECTURE.md), [quyền riêng tư](docs/analytics/PRIVACY.md), [ghi chú nghiên cứu](docs/research.md)).
+## Known Limitations
 
-## Lưu ý & Bản quyền
+- **Windows x64 only:** Profile isolation, Windows System Tray, and Toast notifications target native Windows features; macOS and Linux are not currently supported.
+- **Unsigned binary:** `gq.exe` is not yet signed with an Authenticode certificate, and a custom embedded `.ico` asset is pending owner approval ([ICON_REQUIREMENTS.md](docs/assets/ICON_REQUIREMENTS.md)).
+- **Provider identity signal (`GQ-SEC-005`):** Account binding currently reads an internal `agy` diagnostic log message (fail-closed if changed by a future `agy` release).
+- **Analytics units & estimates:** History records snapshots only during successful live refreshes and measures changes in **percentage points (pp)**—not raw token counts. Forecasts are estimates, not guarantees.
+- **Filesystem isolation boundary:** Windows NTFS ACLs protect profile folders at the OS user boundary; they are not full-disk encryption against local administrators or malware running under the same user.
 
-- GravityQuota là công cụ độc lập và **không** liên kết, được xác nhận hay tài trợ bởi Google.
-- Phát triển bởi **phohoccode** · Copyright © 2026 phohoccode.
-- **Giấy phép:** Phát hành theo giấy phép [MIT License](LICENSE). Các thư viện bên thứ ba tuân theo giấy phép trong [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+See [docs/audit/KNOWN_ISSUES.md](docs/audit/KNOWN_ISSUES.md) for the complete list of validation gaps.
+
+## Contributing & Support
+
+Contributions, bug reports, and documentation improvements are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) before opening a pull request. For questions or troubleshooting, see [SUPPORT.md](SUPPORT.md).
+
+## Security
+
+Please report potential vulnerabilities privately instead of opening public issues. See [SECURITY.md](SECURITY.md) for supported versions, disclosure guidance, and security boundaries.
+
+## Acknowledgements
+
+GravityQuota is built with open-source packages including [Cobra](https://github.com/spf13/cobra), [Bubble Tea](https://github.com/charmbracelet/bubbletea), [Lip Gloss](https://github.com/charmbracelet/lipgloss), [Bubbles](https://github.com/charmbracelet/bubbles), [Catppuccin](https://github.com/catppuccin/go), and [modernc.org/sqlite](https://gitlab.com/cznic/sqlite). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for complete attribution and upstream license texts.
+
+## License
+
+Released under the [MIT License](LICENSE) · Copyright © 2026 **phohoccode**.
+
+GravityQuota is an independent open-source project and is **not** affiliated with, endorsed by, or sponsored by Google.

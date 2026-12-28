@@ -1,0 +1,39 @@
+name: Feature Request
+description: Suggest an improvement for GravityQuota.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please note that GravityQuota only **monitors and displays** quotas reported by the official Antigravity CLI (`agy`). Features that bypass limits, auto-switch IDE accounts, scrape private APIs, or add telemetry are outside project scope.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the workflow gap or frustration you are facing.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe how you envision the feature working.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Terminal Dashboard (TUI)
+        - CLI / JSON output
+        - Windows System Tray / Toast Alerts
+        - History / Analytics
+        - Documentation
+        - Landing site (site/)
+        - Other
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered (optional)

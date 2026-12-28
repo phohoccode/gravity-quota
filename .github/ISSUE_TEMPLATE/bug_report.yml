@@ -1,0 +1,72 @@
+name: Bug Report
+description: Report a bug in GravityQuota (CLI, TUI, System Tray, Alerts, Analytics, or website).
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug! **Never include email addresses, OAuth tokens, credential files, or unredacted raw provider output.**
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear, concise description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `gq ...`
+        2. Press `...`
+        3. Observe error
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected area
+      options:
+        - Terminal Dashboard (TUI)
+        - CLI command / JSON output
+        - Windows System Tray / Toast Alerts
+        - History / Analytics (F4 / SQLite)
+        - Sign-in / Profile isolation
+        - Build / Installer
+        - Landing site (site/)
+    validations:
+      required: true
+  - type: input
+    id: gq-version
+    attributes:
+      label: GravityQuota version
+      description: Output of `gq version` (do not paste sensitive paths).
+      placeholder: "0.5.0"
+    validations:
+      required: true
+  - type: input
+    id: windows-version
+    attributes:
+      label: Windows version & build
+      placeholder: "Windows 11 x64 (build 26300)"
+    validations:
+      required: true
+  - type: input
+    id: agy-version
+    attributes:
+      label: Official agy CLI version (optional)
+      placeholder: "1.5.27"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted error output or screenshot (optional)
+      description: Remove usernames, profile emails, tokens, and raw provider responses before pasting.
+      render: text

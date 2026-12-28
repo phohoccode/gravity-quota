@@ -118,7 +118,7 @@ export const viContent: SiteContent = {
     cliTuiSummary:
       "Phím tắt TUI: / lọc tài khoản · O tổng quan nhiều tài khoản · F4 lịch sử & biểu đồ · M thao tác · S cài đặt · T khay hệ thống.",
     cliDocsLinkLabel: "Xem đầy đủ lệnh CLI trên GitHub",
-    cliDocsLinkHref: "https://github.com/phohoccode/gravity-quota#5-c%C3%A1c-l%E1%BB%87nh-cli-ph%E1%BB%95-bi%E1%BA%BFn",
+    cliDocsLinkHref: "https://github.com/phohoccode/gravity-quota/blob/main/docs/CLI_REFERENCE.md",
     copyLabel: "Sao chép",
     copiedLabel: "Đã chép",
     screens: [

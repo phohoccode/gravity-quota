@@ -118,7 +118,7 @@ export const enContent: SiteContent = {
     cliTuiSummary:
       "Interactive TUI shortcuts: / filter accounts · O multi-account overview · F4 history & analytics · M actions · S settings · T system tray.",
     cliDocsLinkLabel: "Read full CLI reference on GitHub",
-    cliDocsLinkHref: "https://github.com/phohoccode/gravity-quota#5-c%C3%A1c-l%E1%BB%87nh-cli-ph%E1%BB%95-bi%E1%BA%BFn",
+    cliDocsLinkHref: "https://github.com/phohoccode/gravity-quota/blob/main/docs/CLI_REFERENCE.md",
     copyLabel: "Copy",
     copiedLabel: "Copied",
     screens: [

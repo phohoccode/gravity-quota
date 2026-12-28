@@ -109,7 +109,7 @@ The repository includes a static bilingual Astro 5 + Tailwind CSS v4 website dep
 
 - Fetches latest release tag, asset sizes, and `SHA256SUMS.txt` at build time from GitHub Releases (`site/src/lib/release.ts`) with fallback metadata in `site/src/data/release-fallback.json`.
 - Includes lightweight PWA support (`manifest.webmanifest`, generated `sw.js`, `/offline/` fallback, and Orbital Quota Arc icons).
-- Deployment is handled via Cloudflare Pages Git integration (`site/` root, `npm run build` -> `dist/`). An optional GitHub Actions workflow also exists at `.github/workflows/deploy-pages.yml`.
+- Deployment is handled automatically via Cloudflare Pages Git integration (`site/` root, `npm run build` -> `dist/`).
 
 ## Related Technical Documents
 

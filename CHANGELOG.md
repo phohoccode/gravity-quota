@@ -10,13 +10,15 @@ for tagged releases (`vMAJOR.MINOR.PATCH`).
 
 ### Added
 
-- Bilingual static landing site and PWA under `site/` (Astro 5 + Tailwind CSS v4) with English (`/`) and Vietnamese (`/vi/`) pages, Graphite & Violet theme, dark/light toggle, Orbital Quota Arc SVG mark, offline page, and Cloudflare Pages deployment configuration (`site/wrangler.jsonc`, `.github/workflows/deploy-pages.yml`).
+- Bilingual static landing site and PWA under `site/` (Astro 5 + Tailwind CSS v4) with English (`/`) and Vietnamese (`/vi/`) pages, Graphite & Violet theme, dark/light toggle, Orbital Quota Arc SVG mark, offline page, and Cloudflare Pages deployment configuration (`site/wrangler.jsonc`).
 - Separate `1119×632` screenshots for Actions (`docs/assets/actions-windows-terminal.png`) and Settings (`docs/assets/settings-windows-terminal.png`).
 - Product feature registry and website content governance guide (`docs/CONTENT_GOVERNANCE.md`).
 - Standardized international documentation: English `README.md`, Vietnamese `README.vi.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `SUPPORT.md`, `docs/CLI_REFERENCE.md`, `docs/ARCHITECTURE.md`, and GitHub issue/PR templates.
 
 ### Changed
 
+- Removed redundant `.github/workflows/deploy-pages.yml` workflow (deployments run automatically via Cloudflare Pages Git integration on `main`).
+- Updated `site/src/i18n/en.ts` and `site/src/i18n/vi.ts` CLI reference links to point to `docs/CLI_REFERENCE.md`.
 - Updated `AGENTS.md` with website content governance guidelines.
 
 ## [0.5.0] - 2026-12-14
